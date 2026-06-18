@@ -3,8 +3,9 @@
 
 # ── Generated outputs (run analysis scripts to regenerate) ──
 /output/
-/static/charts/
-/static/data/charts/
+# Note: static/charts/ and static/data/charts/ are committed so the
+# dashboard renders without the 50GB dataset. Re-run the analysis
+# scripts to regenerate them from data/ when it's available.
 
 # ── Temporary / exploratory scripts ──────────────
 explore_schema.py
