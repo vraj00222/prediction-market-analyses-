@@ -5,11 +5,17 @@ import os
 app = Flask(__name__)
 
 DATA_PATH = os.path.join(app.static_folder, "data", "analyses.json")
+EDGE_PATH = os.path.join(app.static_folder, "data", "edge.json")
 CHARTS_DIR = os.path.join(app.static_folder, "charts")
 
 
 def load_data():
     with open(DATA_PATH, "r") as f:
+        return json.load(f)
+
+
+def load_edge():
+    with open(EDGE_PATH, "r") as f:
         return json.load(f)
 
 
@@ -60,6 +66,17 @@ def api_analysis(analysis_id):
         if a["id"] == analysis_id:
             return jsonify(a)
     return jsonify({"error": "Analysis not found"}), 404
+
+
+@app.route("/api/edge")
+def api_edge():
+    """Walk-forward ML ensemble artifact built from public Polymarket data."""
+    if not os.path.exists(EDGE_PATH):
+        return jsonify({
+            "error": "Edge artifact not built",
+            "hint": "Run: python scripts/build_edge.py --refresh",
+        }), 404
+    return jsonify(load_edge())
 
 
 @app.route("/charts/<path:filename>")
