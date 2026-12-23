@@ -296,8 +296,11 @@ class ArtifactAndAPITests(unittest.TestCase):
 
     def test_flask_endpoints(self):
         c = self.client
-        self.assertEqual(c.get("/").status_code, 200)
-        self.assertIn(b"Quant Research Terminal", c.get("/").data)
+        home = c.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"Quant Research Terminal", home.data)
+        self.assertIn(b'id="algorithms"', home.data)
+        self.assertIn(b"gsap.min.js", home.data)
         self.assertEqual(c.get("/api/edge").status_code, 200)
         self.assertEqual(c.get("/api/edge").get_json()["headline"]["n_features"], 14)
         self.assertEqual(c.get("/api/overview").status_code, 200)

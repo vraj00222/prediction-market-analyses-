@@ -11,7 +11,9 @@ The original microstructure dataset is [Jon Becker's open dataset](https://githu
 
 ## Features
 
-- **Quant Research Terminal UI** — dark obsidian layout, editorial typography (Instrument Serif / Manrope / JetBrains Mono), KaTeX mathematical specifications, canvas calibration console, Plotly diagnostics
+- **Quant Research Terminal UI** — filmic graphite grading, Geist / Geist Mono typography, single phosphor accent, floating island nav, kinetic venue marquee, magnetic buttons, pointer spotlights, GSAP ScrollTrigger choreography, KaTeX specifications and Plotly diagnostics
+- **Liveline-inspired OOS Tape** — one-canvas 60fps interpolated equity/edge/skill/fold series with 60fps value overlay, momentum arrows, floating order-flow labels and crosshair scrubbing, driven entirely by the committed artifact
+- **Scroll-driven Algorithm Walkthrough** — pinned horizontal specification of all six model stages (market prior, ridge logit, residual GBDT, residual MLP, simplex stacking, Kelly execution) with animated SVG schematics, algorithm traces and hyperparameters
 - **Alpha Engine** — market-anchored ridge logit, residual GBDT and residual MLP, simplex-constrained stacking with temperature calibration
 - **Live Edge Simulator** — runs the exported ensemble (all four components + tree traversal + stacking temperature) directly in the browser with no server call
 - **Walk-Forward Audit** — expanding-window inner OOF stacking, chronological folds, reliability curves, Wilson intervals, ECE, Brier/log-loss skill, horizon term structure, feature attribution
@@ -139,7 +141,7 @@ Covers feature construction, anchored models, execution/backtest metrics, walk-f
 ## Tech Stack
 
 - **Backend:** Flask, NumPy, Pandas (offline research); Vercel Python runtime
-- **Frontend:** Vanilla JS, Plotly.js, KaTeX, CSS custom properties, Canvas 2D
+- **Frontend:** Vanilla JS, GSAP + ScrollTrigger, Plotly.js, KaTeX, CSS custom properties, Canvas 2D
 - **Data:** Apache Parquet via DuckDB (original analyses), public Polymarket JSON APIs (alpha engine)
 
 ---

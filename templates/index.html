@@ -3,54 +3,60 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PredictView — Quant Research Terminal</title>
-    <meta name="description" content="A quant research terminal for prediction markets: walk-forward ML ensembles, calibration diagnostics, execution backtests and 12 microstructure field studies.">
+    <title>PredictView — Market Microstructure &amp; Quant Research Terminal</title>
+    <meta name="description" content="Order-flow microstructure, point-in-time features and market-anchored machine learning: a walk-forward research terminal for prediction markets.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body data-platform="all">
 
+    <!-- Fixed filmic grading layers -->
+    <div class="grade-warm" aria-hidden="true"></div>
+    <div class="grade-cool" aria-hidden="true"></div>
     <div class="grain" aria-hidden="true"></div>
+    <div class="scanlines" aria-hidden="true"></div>
     <div class="scroll-progress" aria-hidden="true"><span id="scroll-progress"></span></div>
+    <div class="cursor-light" id="cursor-light" aria-hidden="true"></div>
 
-    <!-- Navigation -->
-    <nav id="navbar">
+    <!-- Floating island navigation -->
+    <nav id="navbar" class="nav-island">
         <div class="nav-inner">
             <a class="nav-brand" href="#overview" aria-label="PredictView home">
-                <span class="logo-mark">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.2" opacity="0.35"/>
-                        <path d="M4.8 15.5C8.2 15.5 8.2 8.5 12 8.5C15.8 8.5 15.8 15.5 19.2 15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                        <circle cx="12" cy="8.5" r="1.8" fill="currentColor"/>
+                <span class="logo-mark" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+                        <circle class="logo-ring" cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="1" opacity="0.4" stroke-dasharray="4 3"/>
+                        <circle class="logo-ring-2" cx="16" cy="16" r="8.5" stroke="currentColor" stroke-width="0.9" opacity="0.25"/>
+                        <path class="logo-wave" d="M4 20.5C9 20.5 9 11.5 16 11.5C23 11.5 23 20.5 28 20.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                        <circle class="logo-dot" cx="16" cy="11.5" r="2" fill="currentColor"/>
                     </svg>
                 </span>
                 <span class="brand-text">PredictView</span>
-                <span class="brand-tag">Quant Research</span>
+                <span class="brand-tag">RESEARCH DESK</span>
             </a>
 
             <div class="platform-switcher" id="platform-switcher" role="group" aria-label="Filter by platform">
+                <span class="switcher-glider" id="switcher-glider" aria-hidden="true"></span>
                 <button class="platform-btn active" data-platform="all" type="button">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     All
                 </button>
                 <button class="platform-btn" data-platform="kalshi" type="button">
-                    <span class="platform-dot kalshi-dot"></span>
-                    Kalshi
+                    <span class="platform-dot kalshi-dot"></span>Kalshi
                 </button>
                 <button class="platform-btn" data-platform="polymarket" type="button">
-                    <span class="platform-dot poly-dot"></span>
-                    Polymarket
+                    <span class="platform-dot poly-dot"></span>Polymarket
                 </button>
             </div>
 
             <div class="nav-links" id="nav-links">
-                <a href="#edge" data-nav="edge">Alpha Engine</a>
-                <a href="#methodology" data-nav="methodology">Methodology</a>
-                <a href="#provenance" data-nav="provenance">Provenance</a>
-                <a href="#analyses" data-nav="analyses">Archive</a>
+                <a href="#edge" data-nav="edge"><span>Alpha Engine</span></a>
+                <a href="#algorithms" data-nav="algorithms"><span>Algorithms</span></a>
+                <a href="#methodology" data-nav="methodology"><span>Method</span></a>
+                <a href="#provenance" data-nav="provenance"><span>Provenance</span></a>
+                <a href="#analyses" data-nav="analyses"><span>Archive</span></a>
             </div>
 
             <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
@@ -59,74 +65,137 @@
         </div>
     </nav>
 
+    <!-- Mobile full-screen menu -->
+    <div class="nav-overlay" id="nav-overlay" aria-hidden="true">
+        <div class="nav-overlay-inner">
+            <span class="eyebrow">Terminal index</span>
+            <a href="#edge" data-nav="edge"><span>01</span>Alpha Engine</a>
+            <a href="#algorithms" data-nav="algorithms"><span>02</span>Model Algorithms</a>
+            <a href="#methodology" data-nav="methodology"><span>03</span>Measurement &amp; Audit</a>
+            <a href="#provenance" data-nav="provenance"><span>04</span>Data Provenance</a>
+            <a href="#analyses" data-nav="analyses"><span>05</span>Microstructure Archive</a>
+            <div class="nav-overlay-meta" id="nav-overlay-meta">Public resolved-market research</div>
+        </div>
+    </div>
+
     <main>
-        <!-- Hero -->
+        <!-- ══ Hero: asymmetric editorial split + Liveline instrument ══ -->
         <section class="hero" id="overview">
             <div class="hero-backdrop" aria-hidden="true">
                 <div class="hero-grid"></div>
-                <div class="hero-glow hero-glow-a"></div>
-                <div class="hero-glow hero-glow-b"></div>
+                <div class="hero-axis hero-axis-x"></div>
+                <div class="hero-axis hero-axis-y"></div>
             </div>
 
             <div class="hero-inner">
                 <div class="hero-copy">
                     <div class="hero-badge" id="hero-badge">
                         <span class="pulse"></span>
-                        <span id="hero-badge-text">Loading research terminal…</span>
+                        <span class="scramble" id="hero-badge-text" data-scramble="485 MILLION TRADES ANALYZED">485 MILLION TRADES ANALYZED</span>
                     </div>
                     <div class="hero-kicker">
-                        Prediction Market Microstructure
-                        <span class="sep">/</span>
-                        Quant Research Terminal
+                        <span class="scramble" id="hero-kicker" data-scramble="MARKET MICROSTRUCTURE / QUANT RESEARCH DESK">MARKET MICROSTRUCTURE / QUANT RESEARCH DESK</span>
                     </div>
                     <h1 class="hero-title" id="hero-title">
-                        The anatomy of<br>
-                        <em>mispriced probability.</em>
+                        <span class="line-mask"><span class="line-inner">Pricing the</span></span>
+                        <span class="line-mask"><span class="line-inner accent-word">probability edge.</span></span>
                     </h1>
-                    <p class="hero-subtitle" id="hero-subtitle">Loading the research interface…</p>
+                    <p class="hero-subtitle" id="hero-subtitle">Loading research interface…</p>
+
+                    <div class="hero-lexicon" aria-label="Research domains">
+                        <span>order flow</span><span>half-spread</span><span>longshot bias</span><span>point-in-time</span><span>calibration</span><span>fractional Kelly</span>
+                    </div>
+
                     <div class="hero-cta">
-                        <a href="#edge" class="btn btn-primary">
-                            Open Alpha Engine
-                            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <a href="#edge" class="btn btn-primary magnetic" data-magnetic>
+                            <span>Open Alpha Engine</span>
+                            <span class="btn-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
                         </a>
-                        <a href="#analyses" class="btn btn-ghost">
-                            Explore 12 Analyses
+                        <a href="#algorithms" class="btn btn-ghost magnetic" data-magnetic>
+                            <span>Inspect the Models</span>
                         </a>
                     </div>
                     <div class="hero-hint">
-                        Walk-forward validation · Public Polymarket data · <kbd>↓</kbd> scroll
+                        <span class="live-dot"></span> WALK-FORWARD OOS · NO LOOK-AHEAD · <kbd>↓</kbd> scroll
                     </div>
                 </div>
 
-                <aside class="hero-console" aria-label="Out-of-sample calibration console">
-                    <div class="console-top">
-                        <div class="console-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-                        <div class="console-label"><span class="live-dot"></span> OOS WALK-FORWARD · <span id="console-folds">4</span> FOLDS</div>
-                        <div class="console-tag">PV-ALPHA</div>
-                    </div>
-                    <div class="console-canvas-wrap">
-                        <canvas id="hero-canvas" aria-hidden="true"></canvas>
-                        <span class="console-corner tl"></span>
-                        <span class="console-corner tr"></span>
-                        <span class="console-corner bl"></span>
-                        <span class="console-corner br"></span>
-                        <div class="console-legend">
-                            <span><i class="dot market"></i>Market implied</span>
-                            <span><i class="dot model"></i>Model calibrated</span>
+                <!-- Liveline-inspired live instrument, double-bezel -->
+                <aside class="console-shell" aria-label="Out-of-sample execution tape">
+                    <div class="console-bezel">
+                        <div class="console-top">
+                            <div class="console-ident">
+                                <svg class="console-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3"/>
+                                    <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+                                </svg>
+                                <span>LIVELINE // OOS TAPE</span>
+                            </div>
+                            <div class="console-windows" id="console-windows" role="group" aria-label="Horizon window"></div>
+                            <span class="console-status"><span class="live-dot"></span><span id="console-window-label">ALL</span></span>
+                        </div>
+
+                        <div class="console-screen" id="console-screen">
+                            <canvas id="hero-canvas" aria-hidden="true"></canvas>
+                            <div class="console-overlay-value" id="console-overlay-value">—</div>
+                            <div class="console-overlay-sub" id="console-overlay-sub">compounded bankroll · start 1.000</div>
+                            <div class="console-momentum" id="console-momentum">→</div>
+                            <div class="console-corner tl"></div><div class="console-corner tr"></div>
+                            <div class="console-corner bl"></div><div class="console-corner br"></div>
+                            <div class="console-crosshair" id="console-crosshair" aria-hidden="true"><span></span></div>
+                        </div>
+
+                        <div class="console-foot">
+                            <div><span>Brier skill</span><strong id="console-skill">—</strong></div>
+                            <div><span>OOS Sharpe</span><strong id="console-sharpe">—</strong></div>
+                            <div><span>ECE</span><strong id="console-ece">—</strong></div>
+                            <div><span>OOS obs</span><strong id="console-oos">—</strong></div>
                         </div>
                     </div>
-                    <div class="console-metrics">
-                        <div><span class="cm-label">Brier skill</span><strong id="console-skill">—</strong></div>
-                        <div><span class="cm-label">OOS Sharpe</span><strong id="console-sharpe">—</strong></div>
-                        <div><span class="cm-label">ECE</span><strong id="console-ece">—</strong></div>
-                        <div><span class="cm-label">OOS obs</span><strong id="console-oos">—</strong></div>
+                    <div class="console-caption">
+                        <span>FIG. 00 — COMPOUNDED OUT-OF-SAMPLE EQUITY &amp; EXECUTION FLOW</span>
+                        <span id="console-run">—</span>
                     </div>
                 </aside>
             </div>
 
+            <!-- Kinetic logo + venue marquee -->
+            <div class="marquee-band" aria-label="Data sources and research stack">
+                <div class="marquee-track" id="logo-marquee">
+                    <div class="marquee-group">
+                        <span class="mq-item"><svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor"/><path d="M3 10h14M10 3a10 10 0 0 1 0 14 10 10 0 0 1 0-14" stroke="currentColor"/></svg>Polymarket</span>
+                        <span class="mq-sep">/</span>
+                        <span class="mq-item"><svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="14" height="14" rx="2" stroke="currentColor"/><path d="M7 13V7l6 6V7" stroke="currentColor"/></svg>Kalshi</span>
+                        <span class="mq-sep">/</span>
+                        <span class="mq-item">Gamma API</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Data API</span><span class="mq-sep">/</span>
+                        <span class="mq-item">NumPy</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Plotly</span><span class="mq-sep">/</span>
+                        <span class="mq-item">KaTeX</span><span class="mq-sep">/</span>
+                        <span class="mq-item">GSAP ScrollTrigger</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Point-in-Time Panel</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Simplex Stacking</span><span class="mq-sep">/</span>
+                    </div>
+                    <div class="marquee-group" aria-hidden="true">
+                        <span class="mq-item"><svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor"/><path d="M3 10h14M10 3a10 10 0 0 1 0 14 10 10 0 0 1 0-14" stroke="currentColor"/></svg>Polymarket</span>
+                        <span class="mq-sep">/</span>
+                        <span class="mq-item"><svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="14" height="14" rx="2" stroke="currentColor"/><path d="M7 13V7l6 6V7" stroke="currentColor"/></svg>Kalshi</span>
+                        <span class="mq-sep">/</span>
+                        <span class="mq-item">Gamma API</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Data API</span><span class="mq-sep">/</span>
+                        <span class="mq-item">NumPy</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Plotly</span><span class="mq-sep">/</span>
+                        <span class="mq-item">KaTeX</span><span class="mq-sep">/</span>
+                        <span class="mq-item">GSAP ScrollTrigger</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Point-in-Time Panel</span><span class="mq-sep">/</span>
+                        <span class="mq-item">Simplex Stacking</span><span class="mq-sep">/</span>
+                    </div>
+                </div>
+            </div>
+
             <div class="hero-stats-wrap">
                 <div class="hero-stats-label">
-                    <span>Dataset telemetry</span>
+                    <span>DATASET TELEMETRY</span>
                     <span class="stats-rule"></span>
                     <span id="dataset-window">Kalshi + Polymarket</span>
                 </div>
@@ -134,19 +203,16 @@
             </div>
         </section>
 
-        <!-- 01 · Alpha Engine -->
+        <!-- ══ 01 · Alpha Engine ══ -->
         <section class="section edge-section" id="edge">
             <div class="section-head">
-                <div class="section-index">
-                    <span class="idx-num">01</span>
-                    <span class="idx-label">Alpha Engine</span>
-                </div>
+                <div class="section-index"><span class="idx-num">01</span><span class="idx-label">Alpha Engine</span></div>
                 <div class="section-head-main">
-                    <span class="eyebrow">Live research artifact · ML ensemble</span>
-                    <h2 class="section-title">A market-anchored <em>probability engine.</em></h2>
+                    <span class="eyebrow" data-scramble="OUT-OF-SAMPLE RESEARCH OUTPUT">OUT-OF-SAMPLE RESEARCH OUTPUT</span>
+                    <h2 class="section-title split-words">A market-anchored probability engine.</h2>
                 </div>
                 <div class="section-side">
-                    <p class="section-lead">Three residual learners — ridge logit, boosted trees and a neural network — stacked against the market prior and audited strictly out-of-sample on resolved public markets.</p>
+                    <p class="section-lead">Three residual learners — ridge logit, boosted regression trees and a tanh MLP — stacked against the market-implied prior and audited on resolved public markets under spread, slippage and fractional Kelly execution.</p>
                     <div class="section-meta" id="edge-meta">Loading provenance…</div>
                 </div>
             </div>
@@ -155,114 +221,89 @@
             </div>
         </section>
 
-        <!-- 02 · Methodology -->
-        <section class="section method-section" id="methodology">
-            <div class="section-head">
-                <div class="section-index">
-                    <span class="idx-num">02</span>
-                    <span class="idx-label">Methodology</span>
-                </div>
-                <div class="section-head-main">
-                    <span class="eyebrow">Mathematical specification</span>
-                    <h2 class="section-title">A small, auditable <em>theory of edge.</em></h2>
-                </div>
-                <div class="section-side">
-                    <p class="section-lead">Every estimator is written down, regularised toward the market prior and tested on outcomes it has never seen. No black boxes, no look-ahead, no hand-waving.</p>
-                    <div class="section-meta">Pure NumPy implementation · no scikit-learn runtime</div>
-                </div>
-            </div>
-
-            <div class="pipeline-rail" data-reveal>
-                <div class="pipe-step"><span class="pipe-num">01</span><strong>Ingest</strong><span>Resolved binaries · daily prices</span></div>
-                <div class="pipe-link" aria-hidden="true"></div>
-                <div class="pipe-step"><span class="pipe-num">02</span><strong>Point-in-time panel</strong><span>5 horizons · 14 features</span></div>
-                <div class="pipe-link" aria-hidden="true"></div>
-                <div class="pipe-step"><span class="pipe-num">03</span><strong>Inner OOF</strong><span>Expanding-window stacking</span></div>
-                <div class="pipe-link" aria-hidden="true"></div>
-                <div class="pipe-step"><span class="pipe-num">04</span><strong>Walk-forward</strong><span>Chronological market folds</span></div>
-                <div class="pipe-link" aria-hidden="true"></div>
-                <div class="pipe-step"><span class="pipe-num">05</span><strong>Execution audit</strong><span>Spread · slippage · Kelly · DSR</span></div>
-            </div>
-
-            <div class="spec-grid">
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S1</span><span class="spec-tag">Information set</span></div>
-                    <h3 class="spec-title">Point-in-time feature map</h3>
-                    <div class="spec-formula" data-tex="\mathcal{F}_t=\{\pi_s,\ \Delta_7\pi_s,\ \Delta_{30}\pi_s,\ \sigma_{14},\ R_{14},\ \operatorname{logit}\pi_s\}" data-fallback="F_t = { π, Δ₇π, Δ₃₀π, σ₁₄, R₁₄, logit π }"></div>
-                    <p>For each resolved market we take the last observation at or before <span class="inline-math">T<sub>close</sub> − h</span> days for <span class="inline-math">h ∈ {30, 14, 7, 3, 1}</span>. Snapshots stamped after scheduled close and resolution prints are discarded. Features cover implied level, log-odds, curvature, horizon, momentum, realised volatility, range and interactions; the label is the terminal binary outcome.</p>
-                    <div class="spec-params"><span>14 features</span><span>5 horizons</span><span>no look-ahead</span></div>
-                </article>
-
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S2</span><span class="spec-tag">Linear residual</span></div>
-                    <h3 class="spec-title">Market-anchored ridge logit</h3>
-                    <div class="spec-formula" data-tex="\operatorname{logit} p_\theta(x)=\operatorname{logit}\pi(x)+\beta_0+\beta^\top z(x)" data-fallback="logit p(x) = logit π(x) + β₀ + βᵀ z(x)"></div>
-                    <div class="spec-formula" data-tex="\mathcal{L}(\beta)=\frac{1}{N}\sum_{i=1}^{N}\left[\log(1+e^{z_i})-y_i z_i\right]+\frac{\lambda}{2}\lVert\beta\rVert_2^2,\quad \lambda=5" data-fallback="L(β) = mean[log(1+e^z) − y z] + (λ/2)‖β‖², λ=5"></div>
-                    <p>The prior is the market's own log-odds, not 50/50. The ridge penalty shrinks residual coefficients toward <span class="inline-math">β = 0</span> — the efficient-market hypothesis — so every basis point of learned adjustment must earn its keep. Fitted by damped Newton–Raphson.</p>
-                    <div class="spec-params"><span>λ = 5.0</span><span>Newton–Raphson</span><span>standardised z</span></div>
-                </article>
-
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S3</span><span class="spec-tag">Non-linear residual</span></div>
-                    <h3 class="spec-title">Residual gradient-boosted trees</h3>
-                    <div class="spec-formula" data-tex="F_0(x)=\operatorname{logit}\pi(x),\qquad F_m(x)=F_{m-1}(x)+\nu\,h_m(x)" data-fallback="F₀(x) = logit π(x),  Fₘ(x) = Fₘ₋₁(x) + ν hₘ(x)"></div>
-                    <div class="spec-formula" data-tex="w_j^\star=-\frac{\sum_{i\in j} g_i}{\sum_{i\in j} h_i+\lambda_2},\qquad g_i=p_i-y_i,\ \ h_i=p_i(1-p_i)" data-fallback="w*ⱼ = −Σgᵢ / (Σhᵢ + λ₂),  gᵢ = pᵢ−yᵢ, hᵢ = pᵢ(1−pᵢ)"></div>
-                    <p>Shallow regression trees correct the log-odds residual with second-order logistic loss. Depth is capped at two so the learner captures coarse state interactions — longshot, momentum, volatility — without memorising individual markets.</p>
-                    <div class="spec-params"><span>38 trees</span><span>depth 2</span><span>ν = 0.055</span><span>L2 = 4</span></div>
-                </article>
-
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S4</span><span class="spec-tag">Neural residual</span></div>
-                    <h3 class="spec-title">Residual deep MLP</h3>
-                    <div class="spec-formula" data-tex="\operatorname{logit} p=\operatorname{logit}\pi+W_3^\top\tanh\!\big(W_2^\top\tanh(W_1^\top z+b_1)+b_2\big)+b_3" data-fallback="logit p = logit π + W₃ᵀ tanh(W₂ᵀ tanh(W₁ᵀ z + b₁) + b₂) + b₃"></div>
-                    <p>A compact two-hidden-layer network models smooth interactions between horizon and momentum. The output head starts near zero so the network begins as the market prior; L2 weight decay and early-best checkpointing keep it from over-confident excursions.</p>
-                    <div class="spec-params"><span>14 → 8 → 4 → 1</span><span>tanh</span><span>Adam · lr 0.008</span><span>L2 6e-3</span></div>
-                </article>
-
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S5</span><span class="spec-tag">Meta-learner</span></div>
-                    <h3 class="spec-title">Anchored simplex stacking &amp; temperature</h3>
-                    <div class="spec-formula" data-tex="\bar p=\sum_{k} w_k f_k,\quad w\in\Delta^4,\ \ w_{\mathrm{mkt}}\ge 0.3,\qquad p=\sigma\!\big(\tau\,\operatorname{logit}\bar p\big)" data-fallback="p̄ = Σ wₖ fₖ,  w ∈ Δ⁴, w_mkt ≥ 0.3,  p = σ(τ · logit p̄)"></div>
-                    <p>Component weights are learned on expanding-window inner out-of-fold predictions with a quadratic complexity penalty, so the base learners must beat the market prior on unseen slices before receiving allocation. A shrunk temperature <span class="inline-math">τ → 1</span> recalibrates the blend without distorting its ordering. Deployed weights and <span class="inline-math">τ</span> appear in <span id="method-weights" class="mono-inline">the model registry</span>.</p>
-                    <div class="spec-params"><span>simplex Δ⁴</span><span>inner OOF</span><span>τ shrinkage L2 = 5</span></div>
-                </article>
-
-                <article class="spec-card" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S6</span><span class="spec-tag">Execution</span></div>
-                    <h3 class="spec-title">Fractional Kelly under market friction</h3>
-                    <div class="spec-formula" data-tex="c=\pi+\tfrac{1}{2}\,\mathrm{spread}+\mathrm{slippage},\qquad e_{\mathrm{net}}=p_{\mathrm{fair}}-c,\qquad f^\star=\frac{e_{\mathrm{net}}}{1-c}" data-fallback="c = π + ½ spread + slippage,  e_net = p_fair − c,  f* = e_net / (1 − c)"></div>
-                    <div class="spec-formula" data-tex="s=\min\!\left(0.05,\ \tfrac14 f^\star\right)\quad\text{only if}\quad |p_{\mathrm{model}}-\pi|\ge 0.03\ \text{ and }\ e_{\mathrm{net}}>0" data-fallback="s = min(0.05, ¼ f*)  only if |p_model − π| ≥ 0.03 and e_net > 0"></div>
-                    <p>One executable decision per market — the snapshot closest to resolution — is traded YES or NO depending on the sign of model minus market. All-in cost includes half the quoted spread plus 0.5¢ slippage, and the quarter-Kelly stake is capped at 5% of bankroll.</p>
-                    <div class="spec-params"><span>min edge 3¢</span><span>¼ Kelly</span><span>5% cap</span><span>1.0¢ friction</span></div>
-                </article>
-
-                <article class="spec-card spec-wide" data-reveal>
-                    <div class="spec-top"><span class="spec-num">S7</span><span class="spec-tag">Statistical audit</span></div>
-                    <h3 class="spec-title">Scoring rules, bootstrap &amp; deflated Sharpe</h3>
-                    <div class="spec-formula-grid">
-                        <div class="spec-formula" data-tex="\mathrm{BS}=\frac{1}{N}\sum_{i=1}^{N}(p_i-y_i)^2,\qquad S_{\mathrm{Brier}}=1-\frac{\mathrm{BS}_{\mathrm{model}}}{\mathrm{BS}_{\mathrm{market}}}" data-fallback="BS = mean[(p − y)²],  S_Brier = 1 − BS_model / BS_market"></div>
-                        <div class="spec-formula" data-tex="\mathrm{ECE}=\sum_{b=1}^{B}\frac{n_b}{N}\,\big|\bar p_b-\bar y_b\big|" data-fallback="ECE = Σ (n_b/N) |mean p_b − mean y_b|"></div>
-                        <div class="spec-formula" data-tex="\mathrm{DSR}=\Phi\!\left[\frac{(\hat s-s_0)\sqrt{n-1}}{\sqrt{1-\gamma_3\hat s+\frac{\gamma_4-1}{4}\hat s^2}}\right]" data-fallback="DSR = Φ[ (ŝ − s₀)√(n−1) / √(1 − γ₃ŝ + ((γ₄−1)/4)ŝ²) ]"></div>
+        <!-- ══ 02 · Pinned horizontal algorithm walkthrough ══ -->
+        <section class="algo-section" id="algorithms">
+            <div class="algo-pin" id="algo-pin">
+                <div class="algo-head">
+                    <div class="algo-head-left">
+                        <span class="eyebrow">02 / MODEL ALGORITHMS · SCROLL-DRIVEN SPECIFICATION</span>
+                        <h2 class="algo-title">Six stages from order flow to executed edge.</h2>
                     </div>
-                    <p>Calibration is reported with Wilson intervals and 12-bin expected calibration error. Strategy returns are resampled 2,000 times for a non-parametric ROI confidence interval and p-value; the Sharpe ratio is deflated against the variance of eight threshold-sweep trials using the Bailey–López de Prado correction for skewness and kurtosis. Fold-level consistency is reported alongside aggregate performance.</p>
-                    <div class="spec-params"><span>2,000 bootstrap draws</span><span>8 sweep trials</span><span>Wilson 95% CI</span><span>4 chronological folds</span></div>
-                </article>
+                    <div class="algo-progress-wrap">
+                        <span id="algo-progress-label">01 / 06</span>
+                        <div class="algo-progress"><span id="algo-progress-bar"></span></div>
+                    </div>
+                </div>
+                <div class="algo-track" id="algo-track"></div>
+                <div class="algo-rail" id="algo-rail"></div>
             </div>
         </section>
 
-        <!-- 03 · Provenance -->
-        <section class="section prov-section" id="provenance">
+        <!-- ══ 03 · Measurement & audit (tracing beam) ══ -->
+        <section class="section method-section" id="methodology">
             <div class="section-head">
-                <div class="section-index">
-                    <span class="idx-num">03</span>
-                    <span class="idx-label">Provenance</span>
-                </div>
+                <div class="section-index"><span class="idx-num">03</span><span class="idx-label">Measurement</span></div>
                 <div class="section-head-main">
-                    <span class="eyebrow">Data lineage &amp; reproducibility</span>
-                    <h2 class="section-title">From public order flow to <em>committed artifact.</em></h2>
+                    <span class="eyebrow">SCORING RULES · STATISTICAL AUDIT</span>
+                    <h2 class="section-title split-words">How we know the edge is real.</h2>
                 </div>
                 <div class="section-side">
-                    <p class="section-lead">The research artifact is rebuilt offline from unauthenticated public endpoints, versioned as deterministic JSON, and served read-only by the Flask runtime.</p>
+                    <p class="section-lead">Calibration, proper scoring rules and multiple-testing deflation. No single profitable backtest is evidence; the joint distribution of Brier skill, ECE, bootstrap ROI and deflated Sharpe is.</p>
+                    <div class="section-meta">2,000 bootstrap resamples · Wilson 95% intervals · Bailey–López de Prado DSR</div>
+                </div>
+            </div>
+
+            <div class="beam-section" id="beam-section">
+                <svg class="beam-svg" id="beam-svg" viewBox="0 0 120 900" preserveAspectRatio="none" aria-hidden="true">
+                    <path id="beam-path" d="M60 0 C 60 150, 20 220, 60 340 S 100 520, 60 650 S 30 780, 60 900" fill="none" stroke="rgba(238,240,246,0.08)" stroke-width="1"/>
+                    <path id="beam-draw" d="M60 0 C 60 150, 20 220, 60 340 S 100 520, 60 650 S 30 780, 60 900" fill="none" stroke="currentColor" stroke-width="1.5"/>
+                    <circle id="beam-head" cx="60" cy="0" r="3.5" fill="currentColor"/>
+                </svg>
+                <div class="beam-steps">
+                    <article class="beam-card" data-reveal>
+                        <span class="beam-num">M1</span>
+                        <h3>Brier score &amp; skill against the efficient-market prior</h3>
+                        <div class="spec-formula" data-tex="\mathrm{BS}=\frac{1}{N}\sum_{i=1}^{N}(p_i-y_i)^2,\qquad S_{\mathrm{Brier}}=1-\frac{\mathrm{BS}_{\mathrm{model}}}{\mathrm{BS}_{\mathrm{market}}}" data-fallback="BS = mean[(p − y)²]; S_Brier = 1 − BS_model / BS_market"></div>
+                        <p>Proper scoring rule for binary outcomes. Skill is measured strictly relative to the raw market price πₜ, not to a coin-flip 50/50 baseline — the only honest null in a liquid prediction market.</p>
+                    </article>
+                    <article class="beam-card" data-reveal>
+                        <span class="beam-num">M2</span>
+                        <h3>Log-loss, expected calibration error &amp; Wilson intervals</h3>
+                        <div class="spec-formula" data-tex="\mathrm{LL}=-\frac{1}{N}\sum_i\big[y_i\ln p_i+(1-y_i)\ln(1-p_i)\big],\quad \mathrm{ECE}=\sum_b\frac{n_b}{N}|\bar p_b-\bar y_b|" data-fallback="LL = −mean[y ln p + (1−y) ln(1−p)]; ECE = Σ (n_b/N)|mean p_b − mean y_b|"></div>
+                        <p>Log-loss punishes overconfident tail errors; ECE summarises reliability across ten probability deciles. Each empirical bin carries a Wilson score interval for finite-sample uncertainty.</p>
+                    </article>
+                    <article class="beam-card" data-reveal>
+                        <span class="beam-num">M3</span>
+                        <h3>Execution friction, geometric growth &amp; fractional Kelly</h3>
+                        <div class="spec-formula" data-tex="c=\pi+\tfrac12 s+\epsilon,\quad e=p_{\mathrm{fair}}-c,\quad f^\star=\frac{e}{1-c},\quad W_T=\prod_t(1+s_t r_t)" data-fallback="c = π + ½s + ε; e = p_fair − c; f* = e/(1−c); W_T = Π(1 + s_t r_t)"></div>
+                        <p>Net edge is computed after half the quoted spread and 0.5¢ slippage. Quarter-Kelly sizing with a 5% bankroll cap maximises geometric growth while bounding drawdown from fat-tailed resolution outcomes.</p>
+                    </article>
+                    <article class="beam-card" data-reveal>
+                        <span class="beam-num">M4</span>
+                        <h3>Non-parametric bootstrap &amp; deflated Sharpe ratio</h3>
+                        <div class="spec-formula" data-tex="\mathrm{DSR}=\Phi\!\left[\frac{(\hat{s}-s_0)\sqrt{n-1}}{\sqrt{1-\gamma_3\hat{s}+\frac{\gamma_4-1}{4}\hat{s}^2}}\right]" data-fallback="DSR = Φ[ (ŝ − s₀)√(n−1) / √(1 − γ₃ŝ + ((γ₄−1)/4)ŝ²) ]"></div>
+                        <p>2,000 trade-level resamples estimate the ROI confidence interval and one-sided p-value. The Sharpe ratio is deflated by the expected maximum of eight sweep trials, corrected for sample skewness and kurtosis.</p>
+                    </article>
+                    <article class="beam-card" data-reveal>
+                        <span class="beam-num">M5</span>
+                        <h3>Fold consistency &amp; bias controls</h3>
+                        <p>Chronological market folds share no resolution dates between train and test; the same market's five snapshots never straddle a fold. Inner expanding-window OOF predictions fit the stacker without leaking validation labels. Surviving edge is reported across every fold, not cherry-picked from one regime.</p>
+                        <div class="spec-params"><span>no look-ahead</span><span>market-grouped folds</span><span>inner OOF stacking</span><span>resolution-print filter</span></div>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- ══ 04 · Provenance ══ -->
+        <section class="section prov-section" id="provenance">
+            <div class="section-head">
+                <div class="section-index"><span class="idx-num">04</span><span class="idx-label">Provenance</span></div>
+                <div class="section-head-main">
+                    <span class="eyebrow">DATA LINEAGE · REPRODUCIBILITY</span>
+                    <h2 class="section-title split-words">From public APIs to a committed artifact.</h2>
+                </div>
+                <div class="section-side">
+                    <p class="section-lead">Offline research pipeline, deterministic JSON output, zero model training at request time. Every hyperparameter and filter is versioned alongside the probabilities.</p>
                     <div class="section-meta" id="prov-meta">…</div>
                 </div>
             </div>
@@ -271,54 +312,49 @@
             </div>
         </section>
 
-        <!-- 04 · Microstructure Archive -->
+        <!-- ══ 05 · Original 12 microstructure studies ══ -->
         <section class="section analyses-section" id="analyses">
             <div class="section-head">
-                <div class="section-index">
-                    <span class="idx-num">04</span>
-                    <span class="idx-label">Archive</span>
-                </div>
+                <div class="section-index"><span class="idx-num">05</span><span class="idx-label">Archive</span></div>
                 <div class="section-head-main">
-                    <span class="eyebrow" id="section-eyebrow">Microstructure Archive</span>
+                    <span class="eyebrow" id="section-eyebrow">MICROSTRUCTURE ARCHIVE</span>
                     <h2 class="section-title" id="section-title">12 Field Studies</h2>
                 </div>
                 <div class="section-side">
-                    <p class="section-lead">The original empirical dossier: twelve studies of volume, calibration, longshot bias, maker–taker flows, whale concentration and liquidity. Use <kbd>←</kbd> <kbd>→</kbd> to traverse.</p>
-                    <div class="section-meta">Original analyses &amp; chart artifacts preserved unchanged</div>
+                    <p class="section-lead">The original empirical dossier: twelve studies of volume, calibration, longshot bias, maker–taker flows, whale concentration and quoted liquidity. Use <kbd>←</kbd> <kbd>→</kbd> to traverse.</p>
+                    <div class="section-meta">Original analyses &amp; chart artifacts preserved byte-for-byte</div>
                 </div>
             </div>
-
             <div class="analysis-nav" id="analysis-nav" aria-label="Analyses"></div>
             <div class="analysis-detail" id="analysis-detail"></div>
         </section>
     </main>
 
-    <!-- Footer -->
     <footer class="site-footer">
         <div class="footer-grid">
             <div class="footer-brand">
                 <div class="footer-logo">
                     <span class="logo-mark">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.2" opacity="0.35"/>
-                            <path d="M4.8 15.5C8.2 15.5 8.2 8.5 12 8.5C15.8 8.5 15.8 15.5 19.2 15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                            <circle cx="12" cy="8.5" r="1.8" fill="currentColor"/>
+                        <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                            <circle cx="16" cy="16" r="12.5" stroke="currentColor" stroke-width="1" opacity="0.4" stroke-dasharray="4 3"/>
+                            <path d="M4 20.5C9 20.5 9 11.5 16 11.5C23 11.5 23 20.5 28 20.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                            <circle cx="16" cy="11.5" r="2" fill="currentColor"/>
                         </svg>
                     </span>
                     <span>PredictView</span>
-                    <span class="brand-tag">Quant Research Terminal</span>
+                    <span class="brand-tag">QUANT RESEARCH DESK</span>
                 </div>
-                <p>Probability, microstructure and out-of-sample machine learning — built on <a href="https://github.com/Jon-Becker/prediction-market-analysis" target="_blank" rel="noopener">Jon Becker's open prediction-market dataset</a> and public Polymarket APIs.</p>
+                <p>Market microstructure, order-flow asymmetry and out-of-sample machine learning — built on <a href="https://github.com/Jon-Becker/prediction-market-analysis" target="_blank" rel="noopener">Jon Becker's open dataset</a> and unauthenticated public Polymarket endpoints.</p>
             </div>
             <div class="footer-col">
                 <span class="footer-heading">Terminal</span>
                 <a href="#edge">Alpha Engine</a>
-                <a href="#methodology">Methodology</a>
-                <a href="#provenance">Provenance</a>
+                <a href="#algorithms">Model Algorithms</a>
+                <a href="#methodology">Statistical Audit</a>
                 <a href="#analyses">Microstructure Archive</a>
             </div>
             <div class="footer-col">
-                <span class="footer-heading">Data</span>
+                <span class="footer-heading">Sources</span>
                 <a href="https://github.com/Jon-Becker/prediction-market-analysis" target="_blank" rel="noopener">Open dataset ↗</a>
                 <a href="https://gamma-api.polymarket.com/markets" target="_blank" rel="noopener">Gamma API ↗</a>
                 <a href="https://data-api.polymarket.com/v2/prices-history" target="_blank" rel="noopener">Prices history API ↗</a>
@@ -332,14 +368,15 @@
         </div>
         <div class="footer-base">
             <span>© 2026 PredictView Research</span>
-            <span>Research artifact · Not investment advice</span>
-            <span>Flask · NumPy · Plotly · KaTeX</span>
+            <span>Public-data research simulation · Not investment advice</span>
+            <span>Flask · NumPy · GSAP · Plotly · KaTeX</span>
         </div>
     </footer>
 
-    <!-- Libraries -->
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" charset="utf-8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" charset="utf-8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" charset="utf-8"></script>
     <script src="/static/js/app.js"></script>
 </body>
 </html>
