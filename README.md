@@ -1,45 +1,53 @@
 git clone git@github.com:vraj00222/prediction-market-analyses-.git
 pip install -r requirements.txt
 
-# Prediction Market Analysis
+# Prediction Market Analysis — Quant Research Terminal
 
-A modular, data-driven dashboard for 400M+ prediction market trades from [Kalshi](https://kalshi.com) and [Polymarket](https://polymarket.com).
+A research terminal for prediction markets: twelve microstructure field studies over 400M+ [Kalshi](https://kalshi.com) and [Polymarket](https://polymarket.com) trades, paired with a walk-forward, market-anchored ML ensemble built on public resolved Polymarket markets.
 
-Built on [Jon Becker's](https://github.com/Jon-Becker/prediction-market-analysis) open dataset.
+The original microstructure dataset is [Jon Becker's open dataset](https://github.com/Jon-Becker/prediction-market-analysis). The alpha engine uses unauthenticated public Polymarket APIs only.
 
 ---
 
 ## Features
 
-- Interactive dashboard (Flask + JS + Framer Motion)
-- Modular analysis code (each analysis in its own file)
-- Platform-based theming (Kalshi/Polymarket)
-- API for all data and charts
-- Keyboard navigation, responsive design, and more
+- **Quant Research Terminal UI** — dark obsidian layout, editorial typography (Instrument Serif / Manrope / JetBrains Mono), KaTeX mathematical specifications, canvas calibration console, Plotly diagnostics
+- **Alpha Engine** — market-anchored ridge logit, residual GBDT and residual MLP, simplex-constrained stacking with temperature calibration
+- **Live Edge Simulator** — runs the exported ensemble (all four components + tree traversal + stacking temperature) directly in the browser with no server call
+- **Walk-Forward Audit** — expanding-window inner OOF stacking, chronological folds, reliability curves, Wilson intervals, ECE, Brier/log-loss skill, horizon term structure, feature attribution
+- **Execution Backtest** — half-spread + slippage friction, fractional Kelly sizing, bootstrap ROI CI, threshold/Kelly sweeps, deflated Sharpe ratio, fold consistency, realised signal tape
+- **12 Original Field Studies** — all existing analyses, descriptions, chart JSONs and PNGs preserved unchanged
+- Platform switcher (All / Kalshi / Polymarket), keyboard navigation, responsive design
 
 ---
 
 ## Project Structure
 
 ```
-├── app.py                  # Flask server (API + page routes)
-├── advanced_analysis.py    # Orchestrates all advanced analyses (modular)
-├── analyses/               # Modular analysis code (one file per analysis)
-│   ├── __init__.py
-│   ├── utils.py            # Shared config/helpers
-│   ├── platform_comparison.py
-│   ├── whale_tracker.py
-│   ├── market_categories.py
-│   └── spread_liquidity.py
+├── app.py                  # Flask server (page + API routes)
+├── api/index.py            # Vercel serverless entrypoint
+├── vercel.json             # Vercel build/route config
+├── advanced_analysis.py    # Orchestrates all original advanced analyses
+├── analyses/               # Original modular analysis code
+├── quant/                  # Public-data alpha research engine
+│   ├── sources.py          # Polymarket Gamma + Data API fetch/cache
+│   ├── features.py         # Point-in-time panel, 14 features, 5 horizons
+│   ├── models.py           # Ridge logit, GBDT, MLP, anchored stacker, metrics
+│   ├── backtest.py         # Execution sim, Kelly, bootstrap, deflated Sharpe
+│   └── pipeline.py         # Walk-forward orchestration & artifact export
+├── scripts/
+│   └── build_edge.py       # Offline CLI to rebuild static/data/edge.json
+├── tests/
+│   └── test_quant.py       # Pipeline, artifact, API & JS inference parity
 ├── static/
 │   ├── css/style.css
 │   ├── js/app.js
-│   ├── charts/             # Generated chart PNGs
+│   ├── charts/             # Original committed chart PNGs
 │   └── data/
-│       ├── analyses.json   # All analysis metadata
-│       └── charts/         # Chart data for Plotly
-├── templates/
-│   └── index.html
+│       ├── analyses.json   # Original 12-analysis metadata
+│       ├── edge.json       # Committed alpha research artifact
+│       └── charts/         # Original chart JSON data for Plotly
+├── templates/index.html
 ├── requirements.txt / pyproject.toml
 ├── README.md
 ```
@@ -52,15 +60,41 @@ Built on [Jon Becker's](https://github.com/Jon-Becker/prediction-market-analysis
 git clone git@github.com:vraj00222/prediction-market-analyses-.git
 cd prediction-market-analyses-
 pip install -r requirements.txt
-uv run python app.py
+python app.py
 # Open http://localhost:5050
 ```
 
+The dashboard reads `static/data/edge.json` via `/api/edge` at runtime — no model training, external API calls or extra Python packages are needed to serve it.
+
 ---
 
-## Running Analyses
+## Rebuilding the Alpha Research Artifact
 
-To generate all advanced analyses and charts:
+```bash
+python scripts/build_edge.py                     # rebuild from cached raw panel
+python scripts/build_edge.py --refresh           # re-fetch public APIs, then rebuild
+python scripts/build_edge.py --refresh --limit 900
+```
+
+The script fetches closed binary markets from the Polymarket Gamma API and daily YES-token price history from the Data API, caches raw payloads under `.cache/public/` (gitignored), and writes a compact deterministic artifact to `static/data/edge.json`.
+
+### Methodology in brief
+
+For each resolved market, point-in-time snapshots are taken at 30, 14, 7, 3 and 1 days before scheduled close (`0.01 < price < 0.99`, no post-close or resolution prints). Fourteen features describe implied level, log-odds, curvature, horizon, momentum, realised volatility, range and interactions.
+
+Three residual learners are anchored to the market log-odds so their priors start at the efficient-market price rather than 50/50:
+
+- **Ridge logit:** `logit p = logit π + βᵀ z(x)`, λ = 5
+- **Residual GBDT:** `F_M = logit π + ν Σ h_m(x)`, 38 trees, depth 2, ν = 0.055
+- **Residual MLP:** `logit p = logit π + MLP(z)`, 14→8→4→1 tanh network, Adam + L2
+
+A simplex-constrained stacker learns component weights from expanding-window inner out-of-fold predictions with a complexity penalty and at least 30% weight on the market prior, followed by shrunk temperature scaling. One executable decision per market (closest snapshot to resolution) is traded under 1¢ spread + 0.5¢ slippage, 3¢ minimum edge and capped ¼ Kelly. Performance is audited with Brier skill, ECE, Wilson intervals, bootstrapped ROI and deflated Sharpe.
+
+---
+
+## Running Original Analyses
+
+To regenerate the original twelve analyses and chart artifacts:
 
 ```bash
 MPLBACKEND=Agg uv run python advanced_analysis.py
@@ -71,25 +105,48 @@ MPLBACKEND=Agg uv run python advanced_analysis.py
 
 ---
 
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Covers feature construction, anchored models, execution/backtest metrics, walk-forward fold integrity, artifact schema, Flask endpoints and a Node-based parity check proving the browser simulator reproduces the exported Python ensemble to 9 decimal places.
+
+---
+
 ## API Endpoints
 
-| Endpoint                  | Description                        |
-|---------------------------|------------------------------------|
-| `/`                       | Dashboard page                     |
-| `/api/data`               | Full dataset (overview + analyses) |
-| `/api/overview`           | Top-level stats only               |
-| `/api/analyses`           | List of analyses (metadata)        |
-| `/api/analysis/<id>`      | Single analysis detail             |
-| `/charts/<filename>`      | Chart image                        |
-| `/api/chart-data/<file>`  | Chart JSON for Plotly              |
+| Endpoint                  | Description                                   |
+|---------------------------|-----------------------------------------------|
+| `/`                       | Research terminal page                        |
+| `/api/edge`               | Alpha engine artifact (walk-forward ML research) |
+| `/api/data`               | Full dataset (overview + 12 analyses)         |
+| `/api/overview`           | Top-level stats only                          |
+| `/api/analyses`           | List of analyses (metadata)                   |
+| `/api/analysis/<id>`      | Single analysis detail                        |
+| `/charts/<filename>`      | Original chart image                          |
+| `/api/chart-data/<file>`  | Original chart JSON for Plotly                |
+
+---
+
+## Deployment
+
+`api/index.py` and `vercel.json` provide a Vercel serverless entrypoint for the Flask app, including the committed `templates/` and `static/` assets. The runtime only reads JSON; the offline research pipeline is never triggered by a request.
 
 ---
 
 ## Tech Stack
 
-- **Backend:** Flask, DuckDB, Matplotlib
-- **Frontend:** Vanilla JS, Framer Motion, CSS custom properties
-- **Data:** Apache Parquet via DuckDB
+- **Backend:** Flask, NumPy, Pandas (offline research); Vercel Python runtime
+- **Frontend:** Vanilla JS, Plotly.js, KaTeX, CSS custom properties, Canvas 2D
+- **Data:** Apache Parquet via DuckDB (original analyses), public Polymarket JSON APIs (alpha engine)
+
+---
+
+## Disclaimer
+
+Public resolved-market cohorts carry survivorship, volume-threshold and daily-candle limitations. All probabilities, signals and returns shown are research simulations, not investment advice.
 
 ---
 
