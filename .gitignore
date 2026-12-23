@@ -10,6 +10,10 @@
 # ── Temporary / exploratory scripts ──────────────
 explore_schema.py
 
+# ── Public-data research cache (rebuild with scripts/build_edge.py) ──
+.cache/
+
+
 # ── Python ────────────────────────────────────────
 __pycache__/
 *.pyc
