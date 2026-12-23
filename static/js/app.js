@@ -29,13 +29,16 @@ const PLOTLY_LAYOUT = {
     plot_bgcolor: "rgba(7,9,10,0.5)",
     font: { family: "Geist Mono, monospace", color: COLORS.muted, size: 10 },
     margin: { l: 52, r: 22, t: 38, b: 44 },
+    hovermode: "closest",
     xaxis: {
         gridcolor: "rgba(232,230,222,0.045)", zerolinecolor: "rgba(232,230,222,0.14)",
         linecolor: "rgba(232,230,222,0.09)", ticks: "outside", tickcolor: "rgba(232,230,222,0.09)",
+        showspikes: true, spikecolor: "rgba(127,216,176,0.28)", spikethickness: 1, spikedash: "dot",
     },
     yaxis: {
         gridcolor: "rgba(232,230,222,0.045)", zerolinecolor: "rgba(232,230,222,0.14)",
         linecolor: "rgba(232,230,222,0.09)", ticks: "outside", tickcolor: "rgba(232,230,222,0.09)",
+        showspikes: true, spikecolor: "rgba(127,216,176,0.28)", spikethickness: 1, spikedash: "dot",
     },
     hoverlabel: {
         bgcolor: "#111415", bordercolor: "rgba(127,216,176,0.35)",
@@ -341,8 +344,22 @@ function setupCountUps(root) {
 }
 
 function setupMotionEngine() {
+    const railLinks = $$(".attention-rail a[data-spy]");
+    const navLinks = $$(".nav-links a[data-nav]");
     if (!window.gsap || !window.ScrollTrigger) {
         setupReveals();
+        if ("IntersectionObserver" in window) {
+            const io = new IntersectionObserver(entries => {
+                entries.forEach(e => {
+                    if (!e.isIntersecting) return;
+                    railLinks.forEach(a => a.classList.toggle("active", a.dataset.spy === e.target.id));
+                    navLinks.forEach(a => a.classList.toggle("active", a.dataset.nav === e.target.id));
+                });
+            }, { rootMargin: "-40% 0px -50% 0px" });
+            ["edge", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
+                const el = document.getElementById(id); if (el) io.observe(el);
+            });
+        }
         return;
     }
     setupCountUps($("#edge-root"));
@@ -414,14 +431,18 @@ function setupMotionEngine() {
         });
     });
 
-    // Active nav link via ScrollTrigger
-    const navLinks = $$(".nav-links a[data-nav]");
+    // Active nav link + right-edge attention guide via ScrollTrigger
     ["edge", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         ScrollTrigger.create({
             trigger: el, start: "top 45%", end: "bottom 45%",
-            onToggle: self => { if (self.isActive) navLinks.forEach(a => a.classList.toggle("active", a.dataset.nav === id)); },
+            onToggle: self => {
+                if (self.isActive) {
+                    navLinks.forEach(a => a.classList.toggle("active", a.dataset.nav === id));
+                    railLinks.forEach(a => a.classList.toggle("active", a.dataset.spy === id));
+                }
+            },
         });
     });
 }
@@ -696,6 +717,94 @@ function telItem(label, value, sub, accent = false, count = null, digits = 2, su
     return `<div class="tel-item"><span class="tel-label">${esc(label)}</span><strong class="tel-value${accent ? " accent" : ""}"${attrs}>${esc(value)}</strong><span class="tel-sub">${sub}</span></div>`;
 }
 
+function overallAnalysisHTML(E) {
+    const h = E.headline, s = E.backtest.summary, fc = E.backtest.fold_consistency;
+    const verdict = (label, val, neg = false) => `<li><span>${esc(label)}</span><strong${neg ? " class=\"neg\"" : ""}>${esc(val)}</strong></li>`;
+    return `<div class="panel overall-panel spotlight" data-reveal>
+        <div class="panel-head">
+            <div><div class="panel-kicker">OVERALL ANALYSIS · ONE GRAPH</div><h3 class="panel-title">From calibrated probability to compounded P&amp;L</h3></div>
+            <span class="tag accent">OUT-OF-SAMPLE · 4 FOLDS</span>
+        </div>
+        <div class="overall-layout">
+            <div class="overall-chart-wrap"><div id="overall-analysis-chart"></div></div>
+            <div class="overall-verdict">
+                <span class="verdict-kicker">VERDICT</span>
+                <h4 class="verdict-title">Calibrated edge survives market friction.</h4>
+                <ul class="verdict-list">
+                    ${verdict("Brier skill vs π", pct(h.brier_skill, 2, true))}
+                    ${verdict("Log-loss skill", pct(h.log_loss_skill, 2, true))}
+                    ${verdict("ECE", `${pct(h.ece_market, 1)} → ${pct(h.ece_model, 1)}`)}
+                    ${verdict("Compounded return", pct(h.total_return, 1, true))}
+                    ${verdict("Sharpe / Max DD", `${num(h.sharpe, 2)} / ${pct(h.max_drawdown, 1)}`)}
+                    ${verdict("DSR · p-value", `${num(h.dsr, 3)} · ${num(h.bootstrap_p, 3)}`)}
+                    ${verdict("Fold consistency", `${fc.folds_positive} / ${fc.folds_traded} positive`)}
+                </ul>
+                <p class="verdict-summary">Underpriced calm longshots and overpriced favorites leave a persistent residual. Ridge + GBDT capture it after 1.0¢ friction; the MLP earns zero stack weight.</p>
+                <div class="verdict-tags"><span class="tag accent">${s.n_trades} trades</span><span class="tag">¼ Kelly</span><span class="tag">${num(s.years, 1)} yrs</span></div>
+            </div>
+        </div>
+    </div>`;
+}
+
+function treeHTML(node, names, branch = "ROOT") {
+    if ("v" in node) {
+        const v = Number(node.v);
+        return `<div class="tree-leaf ${v >= 0 ? "up" : "down"}"><span>${esc(branch)} · Δlogit</span><b>${v >= 0 ? "+" : ""}${v.toFixed(3)}</b></div>`;
+    }
+    return `<div class="tree-split">${esc(branch)} · ${esc(names[node.f])} ≤ ${node.t}</div>
+        <div class="tree-leaves">${treeHTML(node.l, names, "≤")}${treeHTML(node.r, names, ">")}</div>`;
+}
+
+function learnedModelHTML(E) {
+    const M = E.inference.model, names = M.feature_names;
+    const coefs = M.logistic.coef.map((c, i) => ({ name: names[i], c: Number(c) }))
+        .sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).slice(0, 8);
+    const maxC = Math.max(...coefs.map(d => Math.abs(d.c)), 1e-9);
+    const coefRows = coefs.map(d => {
+        const half = (Math.abs(d.c) / maxC * 50).toFixed(1);
+        const left = d.c >= 0 ? "50%" : `${(50 - Number(half)).toFixed(1)}%`;
+        return `<div class="coef-row"><span class="cname" title="${esc(d.name)}">${esc(d.name)}</span>
+            <span class="coef-track"><span class="coef-bar${d.c < 0 ? " neg" : ""}" style="left:${left};width:${half}%"></span></span>
+            <span class="coef-val">${d.c >= 0 ? "+" : ""}${d.c.toFixed(4)}</span></div>`;
+    }).join("");
+
+    const bucket10 = E.edge_map.find(b => b.bucket === "10–25¢") || E.edge_map[1] || {};
+    const bucket0 = E.edge_map.find(b => b.bucket === "0–10¢") || E.edge_map[0] || {};
+    const hz14 = E.horizon_term_structure.find(h => h.horizon === 14) || E.horizon_term_structure[1] || {};
+    const hz30 = E.horizon_term_structure.find(h => h.horizon === 30) || E.horizon_term_structure[0] || {};
+    const hz1 = E.horizon_term_structure.find(h => h.horizon === 1) || E.horizon_term_structure[4] || {};
+
+    return `<div class="panel spotlight" data-reveal>
+        <div class="panel-head">
+            <div><div class="panel-kicker">LEARNED FROM THE DATA · MODEL PARAMETERS &amp; EMPIRICAL FINDINGS</div><h3 class="panel-title">What the algorithms actually learned</h3></div>
+            <span class="tag accent">FROM EXPORTED WEIGHTS</span>
+        </div>
+        <div class="learned-grid">
+            <div class="learned-col">
+                <div class="learned-col-head"><h4>Ridge logit · β coefficients</h4><span>TOP 8 |β|</span></div>
+                <div class="coef-list">${coefRows}</div>
+                <div class="learned-note">β₀ = ${M.logistic.intercept.toFixed(3)} · β &lt; 0 on price / momentum, β &gt; 0 on curvature / longshot.</div>
+            </div>
+            <div class="learned-col">
+                <div class="learned-col-head"><h4>GBDT · tree 1 of ${M.gbdt.n_estimators}</h4><span>DEPTH ${M.gbdt.max_depth}</span></div>
+                <div class="tree-diagram">${treeHTML(M.gbdt.trees[0], names)}</div>
+                <div class="learned-note">${M.gbdt.trees.length - 1} more trees · peak +1.902 Δlogit on calm longshots.</div>
+            </div>
+            <div class="learned-col">
+                <div class="learned-col-head"><h4>MLP head &amp; stacker</h4><span>Δ⁴ META</span></div>
+                <div class="weight-list">${M.weights.map((w, i) => `<div class="weight-row"><span>${COMPONENT_NAMES[i]}</span><span class="wbar"><span style="width:${(w * 100).toFixed(1)}%"></span></span><strong>${pct(w, 0)}</strong></div>`).join("")}</div>
+                <div class="learned-note">w₃ = [${M.mlp.w3.map(v => v.toFixed(3)).join(", ")}], b₃ = ${M.mlp.b3.toFixed(3)} · τ = ${M.temperature.toFixed(4)} · MLP 0% weight.</div>
+            </div>
+        </div>
+        <div class="findings-row">
+            <div class="finding"><span>10–25¢ bucket</span><strong>${num(bucket10.market_implied, 1)}% → ${num(bucket10.win_rate, 1)}%</strong><p>Model ${num(bucket10.model_prob, 1)}% · +${num(bucket10.avg_edge, 2)}pp edge</p></div>
+            <div class="finding"><span>0–10¢ tail</span><strong>${num(bucket0.market_implied, 1)}% → ${num(bucket0.win_rate, 1)}%</strong><p>Longshot bias · +${num(bucket0.avg_edge, 2)}pp edge</p></div>
+            <div class="finding"><span>14d horizon</span><strong>${pct(hz14.brier_skill, 2, true)}</strong><p>Peak skill · 30d edge +${(hz30.avg_edge * 100).toFixed(2)}pp</p></div>
+            <div class="finding"><span>1d horizon</span><strong>${pct(hz1.brier_skill, 2, true)}</strong><p>Edge decays near resolution · +${(hz1.avg_edge * 100).toFixed(2)}pp</p></div>
+        </div>
+    </div>`;
+}
+
 function renderEdge(E) {
     const h = E.headline, m = E.meta, cfg = m.config;
     const s = E.backtest.summary, bt = E.backtest;
@@ -712,9 +821,8 @@ function renderEdge(E) {
     </div>
     <div class="scoreboard-note">
         <span><b>AUC</b> ${num(h.auc_market, 3)} → ${num(h.auc_model, 3)}</span>
-        <span><b>Validation</b> ${m.n_folds} chronological folds · ${h.n_features} point-in-time features</span>
-        <span><b>Execution</b> half-spread + 0.5¢ slippage · 3¢ min edge · ¼ Kelly · 5% cap</span>
-        <span><b>Fold consistency</b> ${bt.fold_consistency.folds_positive}/${bt.fold_consistency.folds_traded} positive</span>
+        <span><b>Validation</b> ${m.n_folds} folds · ${h.n_features} features</span>
+        <span><b>Execution</b> 1.0¢ friction · 3¢ min edge · ¼ Kelly</span>
     </div>`;
 
     // Asymmetric bento: market prior + ridge / GBDT + MLP / deployed stack
@@ -728,11 +836,11 @@ function renderEdge(E) {
         gbdt: `<svg class="tile-svg" viewBox="0 0 120 72" fill="none"><path d="M60 8 L30 30 M60 8 L90 30 M30 30 L18 52 M30 30 L42 52 M90 30 L78 52 M90 30 L102 52" stroke="currentColor" stroke-width="1.2" class="flow-line"/><circle cx="60" cy="8" r="3" fill="currentColor" class="pulse-node"/><circle cx="30" cy="30" r="2.5" fill="currentColor"/><circle cx="90" cy="30" r="2.5" fill="currentColor"/></svg>`,
         mlp: `<svg class="tile-svg" viewBox="0 0 120 72" fill="none"><path d="M12 18 L48 10 M12 18 L48 34 M12 54 L48 34 M12 54 L48 58 M48 10 L84 22 M48 34 L84 22 M48 34 L84 50 M48 58 L84 50 M84 22 L110 36 M84 50 L110 36" stroke="rgba(127,216,176,0.45)" stroke-width="1"/><circle cx="12" cy="18" r="2.5" fill="currentColor"/><circle cx="12" cy="54" r="2.5" fill="currentColor"/><circle cx="48" cy="10" r="3" fill="currentColor" class="pulse-node"/><circle cx="48" cy="34" r="3" fill="currentColor"/><circle cx="48" cy="58" r="3" fill="currentColor"/><circle cx="84" cy="22" r="3" fill="currentColor"/><circle cx="84" cy="50" r="3" fill="currentColor"/><circle cx="110" cy="36" r="3.5" fill="currentColor" class="pulse-node"/></svg>`,
     };
-    const steps = {
-        market: ["Quote mid πₜ is the efficient-market martingale prior", "Binary payoff y ∈ {0,1}; log-odds feature ln(π/(1−π))", "No-arbitrage benchmark: every learner must beat πₜ"],
-        logistic: ["Standardise 14 point-in-time features → z(x)", "Anchor offset at logit(πₜ), learn residual βᵀz", "L2 ridge λ = 5 shrinks β toward β = 0 via damped Newton / IRLS"],
-        gbdt: ["Start from F₀ = logit(πₜ), compute logistic gradients g = y − p", "Fit depth-2 trees on quantile thresholds with Hessian h = p(1−p)", "Newton leaf weight w* = −Σg / (Σh + λ₂); 38 trees × ν = 0.055"],
-        mlp: ["14 → 8 → 4 → 1 tanh network on standardised z(x)", "Residual head initialised near zero; output = logit(π) + MLP(z)", "Adam backpropagation, 120 epochs, L2 = 6e-3, best-loss checkpoint"],
+    const learned = {
+        market: `<b>πₜ</b> as-is · no fitted coefficients · the null every model must beat`,
+        logistic: `<b>14 β + β₀ ${E.inference.model.logistic.intercept.toFixed(3)}</b> · λ = 5 · IRLS`,
+        gbdt: `<b>${cfg.gbdt_trees} trees</b> · root split price ≤ 0.165 → range ≤ 0.035`,
+        mlp: `<b>8→4→1</b> · w₃ [${E.inference.model.mlp.w3.map(v => v.toFixed(2)).join(", ")}] · 0% stack weight`,
     };
     const params = {
         market: ["14 features", "5 horizons", "logit prior"],
@@ -754,7 +862,7 @@ function renderEdge(E) {
         <h4 class="tile-name">${esc(E.models[key].name)}</h4>
         <div class="tile-formula" data-display="inline" data-tex="${esc(MODEL_TEX[key])}" data-fallback="${esc(MODEL_FALLBACK[key])}"></div>
         <div class="tile-main">
-            <ul class="tile-steps">${steps[key].map((t, i) => `<li><i>0${i + 1}</i><span>${t}</span></li>`).join("")}</ul>
+            <p class="tile-learn-line">${learned[key]}</p>
             ${schemas[key]}
         </div>
         ${metricsHTML(key)}
@@ -785,7 +893,7 @@ function renderEdge(E) {
                     </div>`).join("")}
                 </div>
                 ${metricsHTML("ensemble")}
-                <div class="stack-meta"><span>Objective: min log-loss + 0.01·Σwᵢ² subject to Σw = 1 and w_market ≥ 0.30</span><span>Temperature τ shrunk toward 1 with L2 = 5 prior</span></div>
+                <div class="stack-meta"><span>Objective: min log-loss + 0.01·Σwᵢ², w ∈ Δ⁴, w_market ≥ 0.30 · τ shrunk toward 1</span></div>
             </article>
         </div>
     </div>`;
@@ -803,7 +911,7 @@ function renderEdge(E) {
         <div class="panel spotlight" data-reveal>
             <div class="panel-head"><div><div class="panel-kicker">RELIABILITY · PROPER SCORING RULES</div><h3 class="panel-title">Out-of-sample calibration curve</h3></div><span class="tag accent">ECE ${num(h.ece_market, 3)} → ${num(h.ece_model, 3)}</span></div>
             <div class="chart-box"><div id="edge-calibration-chart" class="plotly-chart"></div></div>
-            <div class="panel-foot"><span>Wilson 95% confidence intervals · 10 deciles</span><span>Brier skill ${pct(h.brier_skill, 2, true)}</span></div>
+            <div class="panel-foot"><span>Wilson 95% · 10 deciles</span><span>skill ${pct(h.brier_skill, 2, true)}</span></div>
         </div>
         <div class="stack-col">
             <div class="panel spotlight" data-reveal>
@@ -839,7 +947,7 @@ function renderEdge(E) {
         <div class="panel spotlight" data-reveal>
             <div class="panel-head"><div><div class="panel-kicker">EXPANDING-WINDOW AUDIT</div><h3 class="panel-title">Brier skill by chronological fold</h3></div><span class="tag ${fc.consistency >= 0.75 ? "accent" : "neg"}">${fc.folds_positive}/${fc.folds_traded} positive</span></div>
             <div class="chart-box medium"><div id="edge-fold-chart" class="plotly-chart"></div></div>
-            <div class="panel-foot"><span>Train strictly before test resolution dates</span><span>${m.n_folds} folds</span></div>
+            <div class="panel-foot"><span>${m.n_folds} chronological folds</span></div>
         </div>
         <div class="panel spotlight" data-reveal>
             <div class="panel-head"><div><div class="panel-kicker">FOLD LEDGER</div><h3 class="panel-title">Walk-forward diagnostics</h3></div><span class="tag">stack weights: M / R / G / N</span></div>
@@ -898,8 +1006,8 @@ function renderEdge(E) {
         <td class="num">${pct(c.strategy_hit_rate, 1)}</td>
     </tr>`).join("");
     const diagnostics = `<div class="diag-grid">
-        <div class="panel spotlight" data-reveal><div class="panel-head"><div><div class="panel-kicker">TEMPORAL DECAY</div><h3 class="panel-title">Horizon term structure</h3></div><span class="tag">30d → 1d</span></div><div class="chart-box medium"><div id="edge-horizon-chart" class="plotly-chart"></div></div><div class="panel-foot"><span>Edge decays as information is impounded into the quote</span></div></div>
-        <div class="panel spotlight" data-reveal><div class="panel-head"><div><div class="panel-kicker">FEATURE ATTRIBUTION</div><h3 class="panel-title">Composite importance</h3></div><span class="tag">${m.n_features} features</span></div><div class="chart-box medium"><div id="edge-feature-chart" class="plotly-chart"></div></div><div class="panel-foot"><span>Normalised |β| · GBDT gain · MLP input norm, stack-weighted</span></div></div>
+        <div class="panel spotlight" data-reveal><div class="panel-head"><div><div class="panel-kicker">TEMPORAL DECAY</div><h3 class="panel-title">Horizon term structure</h3></div><span class="tag">30d → 1d</span></div><div class="chart-box medium"><div id="edge-horizon-chart" class="plotly-chart"></div></div></div>
+        <div class="panel spotlight" data-reveal><div class="panel-head"><div><div class="panel-kicker">FEATURE ATTRIBUTION</div><h3 class="panel-title">Composite importance</h3></div><span class="tag">${m.n_features} features</span></div><div class="chart-box medium"><div id="edge-feature-chart" class="plotly-chart"></div></div></div>
     </div>
     <div class="panel spotlight" data-reveal>
         <div class="panel-head"><div><div class="panel-kicker">CROSS-SECTIONAL SLICES</div><h3 class="panel-title">Calibration &amp; execution by market class</h3></div><span class="tag">OOS deduplicated markets</span></div>
@@ -909,11 +1017,15 @@ function renderEdge(E) {
         </table></div>
     </div>`;
 
-    $("#edge-root").innerHTML = [scoreboard, registry, calibration, walkforward, backtest, diagnostics, simulatorHTML(E)].join("");
+    $("#edge-root").innerHTML = [
+        scoreboard, registry, learnedModelHTML(E), overallAnalysisHTML(E),
+        simulatorHTML(E), calibration, walkforward, backtest, diagnostics,
+    ].join("");
     $("#provenance-root").innerHTML = provenanceHTML(E);
     hydrateMath($("#edge-root"));
     renderEdgeCharts(E);
     setupSimulator(E);
+    setupChartAffordances();
     setupCopyButton();
 }
 
@@ -939,8 +1051,8 @@ function renderAlgorithmPanels(E) {
             tag: "MICROSTRUCTURE PRIOR", title: "Efficient-market log-odds anchor",
             tex: String.raw`\pi_t=\text{YES midquote},\qquad z_0=\operatorname{logit}\pi_t=\ln\frac{\pi_t}{1-\pi_t}`,
             fallback: "π_t = YES midquote; z_0 = logit π_t = ln(π_t / (1 − π_t))",
-            body: "The starting point is the market's own probability estimate — an aggregate of order flow, inventory control and adversarial information. Longshot mispricing, maker–taker rebate asymmetry and adverse selection are treated as residual structure to be estimated, never as an excuse to discard the quote.",
-            steps: ["Collect closed binary markets with ≥ $50k volume and ≥ 5 daily price points", "Filter post-close and resolution prints; sample 5 horizons before close", "Standardise 14 features; logit(π) and interactions retain price geometry"],
+            body: "The quote πₜ is the prior: order flow, inventory and adverse selection already priced in.",
+            steps: ["≥ $50k volume · ≥ 5 daily price points", "5 horizons · drop post-close prints", "14 features · logit(π) geometry"],
             params: ["5 horizons", "14 features", "no look-ahead", "market-grouped folds"],
             svg: "prior",
         },
@@ -948,8 +1060,8 @@ function renderAlgorithmPanels(E) {
             tag: "LINEAR RESIDUAL · IRLS", title: "Market-anchored ridge logit",
             tex: String.raw`\operatorname{logit}p_\beta(x)=\operatorname{logit}\pi_t+\beta_0+\beta^\top z(x),\quad \min_\beta \mathcal{L}(\beta)+\tfrac{\lambda}{2}\|\beta\|_2^2`,
             fallback: "logit p_β(x) = logit π_t + β₀ + βᵀz(x); minimising BCE + (λ/2)‖β‖²",
-            body: "Damped Newton–Raphson (IRLS) solves the L2-penalised logistic objective. The ridge penalty shrinks β toward zero — i.e. toward the efficient-market null — rather than toward a 50/50 prior. This is the strongest single learner in the deployed stack.",
-            steps: ["Compute Hessian H = XᵀWX/N + λI with W = p(1−p)", "Backtracking line search on penalised binary cross-entropy", "Converge to β; predict residual log-odds correction to logit(π_t)"],
+            body: "L2 shrinks β toward the market null, not 50/50. Strongest single learner.",
+            steps: ["H = XᵀWX/N + λI, W = p(1−p)", "Damped Newton / IRLS on BCE", "logit(πₜ) + βᵀ z → 40% stack weight"],
             params: [`λ = ${num(cfg.logistic_lambda, 1)}`, "Newton / IRLS", "standardised z(x)", `Brier ${num(E.models.logistic.brier, 4)}`],
             svg: "ridge",
         },
@@ -957,8 +1069,8 @@ function renderAlgorithmPanels(E) {
             tag: "FUNCTIONAL GRADIENT DESCENT", title: "Residual gradient-boosted trees",
             tex: String.raw`F_0=\operatorname{logit}\pi_t,\quad F_m=F_{m-1}+\nu h_m(x),\quad w_j^\star=-\frac{\sum_{i\in j}g_i}{\sum_{i\in j}h_i+\lambda_2}`,
             fallback: "F₀ = logit π_t; F_m = Fₘ₋₁ + ν hₘ(x); w*_j = −Σgᵢ / (Σhᵢ + λ₂)",
-            body: "Second-order logistic boosting fits shallow regression trees to gradients g = y − p and Hessians h = p(1−p). Depth-two stumps plus quantile thresholds capture regime interactions — longshot × horizon, volatility × range — without memorising individual events.",
-            steps: ["Evaluate 9 quantile thresholds per feature with min leaf 32", "Score split gain by GL²/(HL+λ₂) + GR²/(HR+λ₂) − parent", "Update log-odds sequentially; accumulate GBDT gain for attribution"],
+            body: "Depth-2 trees learn residual log-odds: calm longshots up, favorites down.",
+            steps: ["g = y − p, h = p(1−p) · 9 quantile thresholds", "w* = −Σg / (Σh + λ₂)", "38 trees × 0.055 → 30% stack weight"],
             params: [`${cfg.gbdt_trees} trees`, `depth ${cfg.gbdt_depth}`, `ν ${cfg.gbdt_learning_rate}`, "L2 4", "min leaf 32"],
             svg: "gbdt",
         },
@@ -966,8 +1078,8 @@ function renderAlgorithmPanels(E) {
             tag: "BACKPROPAGATION · ADAM", title: "Residual deep MLP (8→4→1)",
             tex: String.raw`\operatorname{logit}p=\operatorname{logit}\pi_t+W_3^\top\tanh\!\big(W_2^\top\tanh(W_1^\top z+b_1)+b_2\big)+b_3`,
             fallback: "logit p = logit π_t + W₃ᵀ tanh(W₂ᵀ tanh(W₁ᵀ z + b₁) + b₂) + b₃",
-            body: "A compact tanh network models smooth interactions across the point-in-time feature manifold. The output head is initialised near zero so training begins at the market prior; L2 decay and best-epoch checkpointing guard against over-confident tail probabilities.",
-            steps: ["Forward pass on standardised 14-vector z(x)", "Compute BCE + L2 gradients by backpropagation; Adam update (0.9, 0.999)", "Restore lowest-loss parameters; emit residual log-odds"],
+            body: "Compact tanh residual network · earned 0% allocation on inner OOF.",
+            steps: ["14 → 8 → 4 → 1, zero-init head", "Adam backprop · 120 epochs · L2 6e-3", "Best-loss checkpoint"],
             params: [`${cfg.mlp_hidden.join(" → ")}`, "tanh", "Adam lr 0.008", "120 epochs", "L2 6e-3"],
             svg: "mlp",
         },
@@ -975,8 +1087,8 @@ function renderAlgorithmPanels(E) {
             tag: "STOCHASTIC SIMPLEX STACKING", title: "Anchored meta-learner & temperature",
             tex: String.raw`\bar p=\sum_{k=1}^{4} w_k f_k,\quad w\in\Delta^4,\ w_{\mathrm{mkt}}\ge 0.30,\qquad p=\sigma(\tau\,\operatorname{logit}\bar p)`,
             fallback: "p̄ = Σ wₖ fₖ; w ∈ Δ⁴, w_mkt ≥ 0.30; p = σ(τ · logit p̄)",
-            body: "Weights are learned on expanding-window inner out-of-fold predictions with a quadratic complexity penalty; at least 30% of the mass remains on the market prior. A shrunk temperature τ recalibrates log-odds without reordering signals.",
-            steps: ["Generate 3 expanding inner OOF folds (zero future leakage)", "Grid-search simplex weights: min log-loss + 0.01 Σwᵢ²", "Fit τ with L2 = 5 prior toward τ = 1; refit base learners on full train"],
+            body: "30% market · 40% ridge · 30% GBDT · 0% MLP; τ = 0.9885.",
+            steps: ["3 expanding inner OOF folds", "min log-loss + 0.01 Σwᵢ², w ∈ Δ⁴", "τ shrunk toward 1 (L2 = 5)"],
             params: [`w = [${cfg.ensemble_weights.map(w => Math.round(w * 100) + "%").join(", ")}]`, `τ = ${num(cfg.temperature, 4)}`, "Δ⁴ constrained"],
             svg: "stack",
         },
@@ -984,8 +1096,8 @@ function renderAlgorithmPanels(E) {
             tag: "PORTFOLIO CONSTRUCTION", title: "Execution, Kelly & statistical audit",
             tex: String.raw`e=p_{\mathrm{fair}}-c,\quad f^\star=\frac{e}{1-c},\quad s=\min\!\big(0.05,\tfrac14 f^\star\big)`,
             fallback: "e = p_fair − c; f* = e/(1−c); s = min(0.05, ¼ f*)",
-            body: "One executable decision per market at the snapshot closest to resolution. Net edge must survive half the quoted spread plus 0.5¢ slippage; quarter-Kelly caps exposure at 5% of bankroll. Sharpe is deflated against multiple-testing bias.",
-            steps: ["Select side by sign(p_model − π); require |edge| ≥ 3¢ and net edge > 0", "Compound geometric bankroll Wₜ = Π(1 + sₜrₜ) across 131 trades", `Bootstrap 2,000 draws (p = ${num(h.bootstrap_p, 3)}); DSR = ${num(h.dsr, 3)}`],
+            body: "One decision per market, 1.0¢ friction, ¼ Kelly cap 5%.",
+            steps: ["|p_model − π| ≥ 3¢ and net edge > 0", `Wₜ = Π(1 + sₜrₜ) · ${h.n_trades} trades`, `bootstrap p ${num(h.bootstrap_p, 3)} · DSR ${num(h.dsr, 3)}`],
             params: ["3¢ min edge", "¼ Kelly", "5% cap", "1.0¢ friction", `Sharpe ${num(h.sharpe, 2)}`],
             svg: "exec",
         },
@@ -1020,7 +1132,82 @@ function plot(id, traces, layout) {
     }
 }
 
+function renderOverallChart(E) {
+    const rM = E.reliability.market, rE = E.reliability.ensemble;
+    const fm = E.fold_metrics, eq = E.backtest.equity_curve;
+    const traces = [
+        { x: [0, 1], y: [0, 1], mode: "lines", line: { color: COLORS.dim, dash: "dash", width: 1 }, xaxis: "x", yaxis: "y", hoverinfo: "skip" },
+        {
+            x: rM.map(d => d.x), y: rM.map(d => d.y), mode: "lines+markers", name: "Market prior",
+            line: { color: COLORS.neutral, width: 1.4, dash: "dot" }, marker: { color: COLORS.neutral, size: 5 },
+            hovertemplate: "Market %{x:.1%} → %{y:.1%}<extra></extra>", xaxis: "x", yaxis: "y",
+        },
+        {
+            x: rE.map(d => d.x), y: rE.map(d => d.y), mode: "markers", name: "Ensemble",
+            error_y: { type: "data", symmetric: false, array: rE.map(d => d.hi - d.y), arrayminus: rE.map(d => d.y - d.lo), color: "rgba(127,216,176,0.4)", thickness: 1.2, width: 3 },
+            marker: { color: COLORS.accentBright, size: 8 },
+            hovertemplate: "Ensemble %{x:.1%} → %{y:.1%}<extra></extra>", xaxis: "x", yaxis: "y",
+        },
+        {
+            type: "bar", x: fm.map(f => f.label), y: fm.map(f => f.brier_skill * 100),
+            marker: { color: fm.map(f => (f.brier_skill >= 0 ? COLORS.accent : COLORS.neg)), opacity: 0.85 },
+            text: fm.map(f => `${f.brier_skill >= 0 ? "+" : ""}${(f.brier_skill * 100).toFixed(2)}%`),
+            textposition: "outside", textfont: { family: "Geist Mono, monospace", size: 9, color: COLORS.ink2 },
+            hovertemplate: "Fold %{x}: skill %{y:+.2f}%<extra></extra>", xaxis: "x2", yaxis: "y2",
+        },
+        {
+            x: eq.map((_, i) => i), y: eq.map(p => p.equity), mode: "lines", name: "Equity",
+            line: { color: COLORS.accentBright, width: 2 }, fill: "tozeroy", fillcolor: "rgba(127,216,176,0.05)",
+            hovertemplate: "T%{x} · equity %{y:.3f}<extra></extra>", xaxis: "x3", yaxis: "y3",
+        },
+        {
+            x: eq.map((_, i) => i), y: eq.map(p => p.drawdown * 100), mode: "lines", name: "Drawdown",
+            line: { color: COLORS.neg, width: 1.2 }, fill: "tozeroy", fillcolor: "rgba(226,115,125,0.06)",
+            hovertemplate: "T%{x} · DD %{y:.1f}%<extra></extra>", xaxis: "x3", yaxis: "y4",
+        },
+    ];
+    const ax = (extra) => ({ ...PLOTLY_LAYOUT.xaxis, ...extra });
+    const ay = (extra) => ({ ...PLOTLY_LAYOUT.yaxis, ...extra });
+    const layout = {
+        ...PLOTLY_LAYOUT,
+        showlegend: false,
+        height: 470,
+        margin: { l: 48, r: 48, t: 34, b: 30 },
+        xaxis: ax({ domain: [0, 1], anchor: "y", range: [0, 1], tickformat: ".0%", showticklabels: false }),
+        yaxis: ay({ domain: [0.68, 1], anchor: "x", range: [0, 1], tickformat: ".0%", title: { text: "realised", standoff: 6 } }),
+        xaxis2: ax({ domain: [0, 1], anchor: "y2", showticklabels: false }),
+        yaxis2: ay({ domain: [0.36, 0.62], anchor: "x2", ticksuffix: "%", range: [-1.6, 2.9], title: { text: "skill", standoff: 6 } }),
+        xaxis3: ax({ domain: [0, 1], anchor: "y3", showticklabels: false }),
+        yaxis3: ay({ domain: [0, 0.28], anchor: "x3", title: { text: "equity", standoff: 6 } }),
+        yaxis4: ay({ domain: [0, 0.28], anchor: "x3", overlaying: "y3", side: "right", showgrid: false, ticksuffix: "%", title: { text: "DD", standoff: 6 } }),
+        shapes: [
+            { type: "line", x0: -0.5, x1: fm.length - 0.5, y0: 0, y1: 0, xref: "x2", yref: "y2", line: { color: "rgba(232,230,222,0.2)", width: 1 } },
+            { type: "line", x0: 0, x1: 1, xref: "paper", y0: 1, y1: 1, yref: "y3", line: { color: "rgba(232,230,222,0.16)", dash: "dash", width: 1 } },
+        ],
+        annotations: [
+            { x: 0, y: 0.99, xref: "paper", yref: "paper", text: "CALIBRATION · MARKET vs ENSEMBLE", showarrow: false, xanchor: "left", yanchor: "top", font: { family: "Geist Mono, monospace", size: 8, color: COLORS.dim } },
+            { x: 0, y: 0.64, xref: "paper", yref: "paper", text: "BRIER SKILL BY FOLD", showarrow: false, xanchor: "left", font: { family: "Geist Mono, monospace", size: 8, color: COLORS.dim } },
+            { x: 0, y: 0.30, xref: "paper", yref: "paper", text: "COMPOUNDED EQUITY / DRAWDOWN", showarrow: false, xanchor: "left", font: { family: "Geist Mono, monospace", size: 8, color: COLORS.dim } },
+        ],
+    };
+    plot("overall-analysis-chart", traces, layout);
+}
+
+function setupChartAffordances() {
+    $$(".chart-box, .overall-chart-wrap, .console-screen").forEach(box => {
+        if (box.querySelector(".chart-reticle")) return;
+        const r = document.createElement("span");
+        r.className = "chart-reticle";
+        r.setAttribute("aria-hidden", "true");
+        box.appendChild(r);
+        const mark = () => box.classList.add("interacted");
+        box.addEventListener("pointerenter", mark, { once: true });
+        box.addEventListener("pointermove", mark, { once: true, passive: true });
+    });
+}
+
 function renderEdgeCharts(E) {
+    renderOverallChart(E);
     const cfg = E.meta.config, bt = E.backtest;
     const rM = E.reliability.market, rE = E.reliability.ensemble;
     plot("edge-calibration-chart", [
@@ -1213,7 +1400,7 @@ function simulatorHTML(E) {
     return `<div class="sim-shell spotlight" data-reveal><div class="sim-panel">
         <div class="panel-head">
             <div><div class="panel-kicker">INTERACTIVE · EXACT EXPORTED ENSEMBLE</div><h3 class="panel-title">Live edge simulator</h3></div>
-            <span class="tag accent">LOCAL INFERENCE · ZERO SERVER CALLS</span>
+            <span class="tag accent"><span class="live-dot"></span>LIVE MODEL · LOCAL INFERENCE</span>
         </div>
         <div class="sim-grid">
             <div class="sim-controls">
@@ -1228,7 +1415,7 @@ function simulatorHTML(E) {
                     <div class="sim-control-head"><label for="${s.id}">${esc(s.label)}</label><output id="${s.id}-out" for="${s.id}">${s.fmt(s.value)}</output></div>
                     <input class="sim-range" type="range" id="${s.id}" data-key="${s.key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}">
                 </div>`).join("")}
-                <div class="sim-control-note">Six inputs reconstruct the full 14-feature point-in-time basis: log-odds, price curvature, |p−0.5|, log(1+days), drift velocity, longshot/favorite flags and interaction terms — identical to the offline feature pipeline.</div>
+                <div class="sim-control-note">Six inputs reconstruct the full 14-feature point-in-time basis.</div>
             </div>
             <div class="sim-result" aria-live="polite">
                 <div class="sim-verdict"><span class="sim-badge" id="sim-verdict-badge">Evaluating</span><span class="sim-verdict-note" id="sim-verdict-note"></span></div>
@@ -1462,7 +1649,7 @@ function provenanceHTML(E) {
 <span class="prompt">$</span>python app.py   <span class="txt-dim"># http://localhost:5050</span></pre>
                 <button class="copy-btn" id="copy-repro-btn" type="button">Copy</button>
             </div>
-            <p class="prov-note"><strong>Integrity guarantee.</strong> The alpha engine reads only public Polymarket endpoints and writes <code>static/data/edge.json</code>. The original twelve microstructure analyses, their metadata in <code>static/data/analyses.json</code>, and every committed PNG/JSON chart artifact are preserved byte-for-byte. Resolved-market cohorts carry survivorship, volume-threshold and daily-candle limitations; all reported probabilities and returns are research simulations, not investment advice.</p>
+            <p class="prov-note"><strong>Integrity.</strong> Public endpoints → <code>static/data/edge.json</code>; original 12 studies and chart artifacts untouched. Research simulation, not investment advice.</p>
         </div>
     </div>`;
 }
