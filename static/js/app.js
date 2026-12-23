@@ -13,6 +13,8 @@ const state = {
     currentPlatform: "all",
     filteredAnalyses: [],
     simInputs: {},
+    CPP: null,
+    ARCHIVE_CHARTS: {},
     heroSeries: null,
     marqueeTween: null,
     mm: null,
@@ -126,10 +128,23 @@ async function boot() {
     bindKeyboardNav();
     hydrateMath();
 
-    const [dataRes, edgeRes] = await Promise.allSettled([
-        fetch("/api/data").then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
-        fetch("/api/edge").then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+    const chartFiles = [
+        "4_maker_vs_taker.json", "5_trade_size_distribution.json",
+        "7_calibration_surface.json", "8_monte_carlo_kelly.json",
+        "10_whale_tracker.json", "12_spread_liquidity.json",
+    ];
+    const getJson = (url) => fetch(url).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+    const results = await Promise.allSettled([
+        getJson("/api/data"), getJson("/api/edge"), getJson("/api/cpp-assessment"),
+        ...chartFiles.map(f => getJson(`/api/chart-data/${f}`)),
     ]);
+    const dataRes = results[0], edgeRes = results[1], cppRes = results[2];
+    chartFiles.forEach((f, i) => {
+        if (results[i + 3].status === "fulfilled") {
+            state.ARCHIVE_CHARTS[f.replace(".json", "")] = results[i + 3].value;
+            state.chartDataCache[f] = results[i + 3].value;
+        }
+    });
 
     if (dataRes.status === "fulfilled") {
         state.DATA = dataRes.value;
@@ -154,6 +169,8 @@ async function boot() {
         $("#edge-root").innerHTML = `<div class="loading-block">Alpha artifact unavailable — rebuild with <code>python scripts/build_edge.py --refresh</code></div>`;
         $("#provenance-root").innerHTML = `<div class="loading-block">Provenance unavailable</div>`;
     }
+    state.CPP = cppRes.status === "fulfilled" ? cppRes.value : null;
+    renderAtlas(state.EDGE, state.CPP);
     setupReveals();
     if (window.ScrollTrigger) ScrollTrigger.refresh();
 }
@@ -356,7 +373,7 @@ function setupMotionEngine() {
                     navLinks.forEach(a => a.classList.toggle("active", a.dataset.nav === e.target.id));
                 });
             }, { rootMargin: "-40% 0px -50% 0px" });
-            ["edge", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
+            ["edge", "atlas", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
                 const el = document.getElementById(id); if (el) io.observe(el);
             });
         }
@@ -432,7 +449,7 @@ function setupMotionEngine() {
     });
 
     // Active nav link + right-edge attention guide via ScrollTrigger
-    ["edge", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
+    ["edge", "atlas", "algorithms", "methodology", "provenance", "analyses"].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         ScrollTrigger.create({
@@ -719,7 +736,12 @@ function telItem(label, value, sub, accent = false, count = null, digits = 2, su
 
 function overallAnalysisHTML(E) {
     const h = E.headline, s = E.backtest.summary, fc = E.backtest.fold_consistency;
-    const verdict = (label, val, neg = false) => `<li><span>${esc(label)}</span><strong${neg ? " class=\"neg\"" : ""}>${esc(val)}</strong></li>`;
+    const b10 = E.edge_map.find(b => b.bucket === "10–25¢") || E.edge_map[1] || {};
+    const b0 = E.edge_map.find(b => b.bucket === "0–10¢") || E.edge_map[0] || {};
+    const z14 = E.horizon_term_structure.find(x => x.horizon === 14) || E.horizon_term_structure[1] || {};
+    const z30 = E.horizon_term_structure.find(x => x.horizon === 30) || E.horizon_term_structure[0] || {};
+    const z1 = E.horizon_term_structure.find(x => x.horizon === 1) || E.horizon_term_structure[4] || {};
+    const verdict = (label, val) => `<li><span>${esc(label)}</span><strong>${esc(val)}</strong></li>`;
     return `<div class="panel overall-panel spotlight" data-reveal>
         <div class="panel-head">
             <div><div class="panel-kicker">OVERALL ANALYSIS · ONE GRAPH</div><h3 class="panel-title">From calibrated probability to compounded P&amp;L</h3></div>
@@ -739,71 +761,20 @@ function overallAnalysisHTML(E) {
                     ${verdict("DSR · p-value", `${num(h.dsr, 3)} · ${num(h.bootstrap_p, 3)}`)}
                     ${verdict("Fold consistency", `${fc.folds_positive} / ${fc.folds_traded} positive`)}
                 </ul>
-                <p class="verdict-summary">Underpriced calm longshots and overpriced favorites leave a persistent residual. Ridge + GBDT capture it after 1.0¢ friction; the MLP earns zero stack weight.</p>
-                <div class="verdict-tags"><span class="tag accent">${s.n_trades} trades</span><span class="tag">¼ Kelly</span><span class="tag">${num(s.years, 1)} yrs</span></div>
-            </div>
-        </div>
-    </div>`;
-}
-
-function treeHTML(node, names, branch = "ROOT") {
-    if ("v" in node) {
-        const v = Number(node.v);
-        return `<div class="tree-leaf ${v >= 0 ? "up" : "down"}"><span>${esc(branch)} · Δlogit</span><b>${v >= 0 ? "+" : ""}${v.toFixed(3)}</b></div>`;
-    }
-    return `<div class="tree-split">${esc(branch)} · ${esc(names[node.f])} ≤ ${node.t}</div>
-        <div class="tree-leaves">${treeHTML(node.l, names, "≤")}${treeHTML(node.r, names, ">")}</div>`;
-}
-
-function learnedModelHTML(E) {
-    const M = E.inference.model, names = M.feature_names;
-    const coefs = M.logistic.coef.map((c, i) => ({ name: names[i], c: Number(c) }))
-        .sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).slice(0, 8);
-    const maxC = Math.max(...coefs.map(d => Math.abs(d.c)), 1e-9);
-    const coefRows = coefs.map(d => {
-        const half = (Math.abs(d.c) / maxC * 50).toFixed(1);
-        const left = d.c >= 0 ? "50%" : `${(50 - Number(half)).toFixed(1)}%`;
-        return `<div class="coef-row"><span class="cname" title="${esc(d.name)}">${esc(d.name)}</span>
-            <span class="coef-track"><span class="coef-bar${d.c < 0 ? " neg" : ""}" style="left:${left};width:${half}%"></span></span>
-            <span class="coef-val">${d.c >= 0 ? "+" : ""}${d.c.toFixed(4)}</span></div>`;
-    }).join("");
-
-    const bucket10 = E.edge_map.find(b => b.bucket === "10–25¢") || E.edge_map[1] || {};
-    const bucket0 = E.edge_map.find(b => b.bucket === "0–10¢") || E.edge_map[0] || {};
-    const hz14 = E.horizon_term_structure.find(h => h.horizon === 14) || E.horizon_term_structure[1] || {};
-    const hz30 = E.horizon_term_structure.find(h => h.horizon === 30) || E.horizon_term_structure[0] || {};
-    const hz1 = E.horizon_term_structure.find(h => h.horizon === 1) || E.horizon_term_structure[4] || {};
-
-    return `<div class="panel spotlight" data-reveal>
-        <div class="panel-head">
-            <div><div class="panel-kicker">LEARNED FROM THE DATA · MODEL PARAMETERS &amp; EMPIRICAL FINDINGS</div><h3 class="panel-title">What the algorithms actually learned</h3></div>
-            <span class="tag accent">FROM EXPORTED WEIGHTS</span>
-        </div>
-        <div class="learned-grid">
-            <div class="learned-col">
-                <div class="learned-col-head"><h4>Ridge logit · β coefficients</h4><span>TOP 8 |β|</span></div>
-                <div class="coef-list">${coefRows}</div>
-                <div class="learned-note">β₀ = ${M.logistic.intercept.toFixed(3)} · β &lt; 0 on price / momentum, β &gt; 0 on curvature / longshot.</div>
-            </div>
-            <div class="learned-col">
-                <div class="learned-col-head"><h4>GBDT · tree 1 of ${M.gbdt.n_estimators}</h4><span>DEPTH ${M.gbdt.max_depth}</span></div>
-                <div class="tree-diagram">${treeHTML(M.gbdt.trees[0], names)}</div>
-                <div class="learned-note">${M.gbdt.trees.length - 1} more trees · peak +1.902 Δlogit on calm longshots.</div>
-            </div>
-            <div class="learned-col">
-                <div class="learned-col-head"><h4>MLP head &amp; stacker</h4><span>Δ⁴ META</span></div>
-                <div class="weight-list">${M.weights.map((w, i) => `<div class="weight-row"><span>${COMPONENT_NAMES[i]}</span><span class="wbar"><span style="width:${(w * 100).toFixed(1)}%"></span></span><strong>${pct(w, 0)}</strong></div>`).join("")}</div>
-                <div class="learned-note">w₃ = [${M.mlp.w3.map(v => v.toFixed(3)).join(", ")}], b₃ = ${M.mlp.b3.toFixed(3)} · τ = ${M.temperature.toFixed(4)} · MLP 0% weight.</div>
+                <p class="verdict-summary">Underpriced calm longshots and overpriced favorites leave a persistent residual that ridge + GBDT capture after 1.0¢ friction.</p>
+                <div class="verdict-tags"><span class="tag accent">${s.n_trades} trades</span><span class="tag">¼ Kelly</span></div>
             </div>
         </div>
         <div class="findings-row">
-            <div class="finding"><span>10–25¢ bucket</span><strong>${num(bucket10.market_implied, 1)}% → ${num(bucket10.win_rate, 1)}%</strong><p>Model ${num(bucket10.model_prob, 1)}% · +${num(bucket10.avg_edge, 2)}pp edge</p></div>
-            <div class="finding"><span>0–10¢ tail</span><strong>${num(bucket0.market_implied, 1)}% → ${num(bucket0.win_rate, 1)}%</strong><p>Longshot bias · +${num(bucket0.avg_edge, 2)}pp edge</p></div>
-            <div class="finding"><span>14d horizon</span><strong>${pct(hz14.brier_skill, 2, true)}</strong><p>Peak skill · 30d edge +${(hz30.avg_edge * 100).toFixed(2)}pp</p></div>
-            <div class="finding"><span>1d horizon</span><strong>${pct(hz1.brier_skill, 2, true)}</strong><p>Edge decays near resolution · +${(hz1.avg_edge * 100).toFixed(2)}pp</p></div>
+            <div class="finding"><span>10–25¢ bucket</span><strong>${num(b10.market_implied, 1)}% → ${num(b10.win_rate, 1)}%</strong><p>Model ${num(b10.model_prob, 1)}% · +${num(b10.avg_edge, 2)}pp</p></div>
+            <div class="finding"><span>0–10¢ tail</span><strong>${num(b0.market_implied, 1)}% → ${num(b0.win_rate, 1)}%</strong><p>Longshot bias · +${num(b0.avg_edge, 2)}pp</p></div>
+            <div class="finding"><span>14d horizon</span><strong>${pct(z14.brier_skill, 2, true)}</strong><p>Peak skill · 30d edge +${(z30.avg_edge * 100).toFixed(2)}pp</p></div>
+            <div class="finding"><span>1d horizon</span><strong>${pct(z1.brier_skill, 2, true)}</strong><p>Decay into resolution · +${(z1.avg_edge * 100).toFixed(2)}pp</p></div>
         </div>
     </div>`;
 }
+
+
 
 function renderEdge(E) {
     const h = E.headline, m = E.meta, cfg = m.config;
@@ -818,11 +789,6 @@ function renderEdge(E) {
         ${telItem("Deflated Sharpe", num(h.dsr, 3), `${bt.dsr.n_trials} sweep trials`, true, h.dsr, 3)}
         ${telItem("Bootstrap p", num(h.bootstrap_p, 3), `95% CI [${pct(h.bootstrap_ci[0], 0)}, ${pct(h.bootstrap_ci[1], 0)}]`, false)}
         ${telItem("Coverage", String(m.n_markets), `${m.n_observations.toLocaleString()} snapshots`, false)}
-    </div>
-    <div class="scoreboard-note">
-        <span><b>AUC</b> ${num(h.auc_market, 3)} → ${num(h.auc_model, 3)}</span>
-        <span><b>Validation</b> ${m.n_folds} folds · ${h.n_features} features</span>
-        <span><b>Execution</b> 1.0¢ friction · 3¢ min edge · ¼ Kelly</span>
     </div>`;
 
     // Asymmetric bento: market prior + ridge / GBDT + MLP / deployed stack
@@ -836,12 +802,43 @@ function renderEdge(E) {
         gbdt: `<svg class="tile-svg" viewBox="0 0 120 72" fill="none"><path d="M60 8 L30 30 M60 8 L90 30 M30 30 L18 52 M30 30 L42 52 M90 30 L78 52 M90 30 L102 52" stroke="currentColor" stroke-width="1.2" class="flow-line"/><circle cx="60" cy="8" r="3" fill="currentColor" class="pulse-node"/><circle cx="30" cy="30" r="2.5" fill="currentColor"/><circle cx="90" cy="30" r="2.5" fill="currentColor"/></svg>`,
         mlp: `<svg class="tile-svg" viewBox="0 0 120 72" fill="none"><path d="M12 18 L48 10 M12 18 L48 34 M12 54 L48 34 M12 54 L48 58 M48 10 L84 22 M48 34 L84 22 M48 34 L84 50 M48 58 L84 50 M84 22 L110 36 M84 50 L110 36" stroke="rgba(127,216,176,0.45)" stroke-width="1"/><circle cx="12" cy="18" r="2.5" fill="currentColor"/><circle cx="12" cy="54" r="2.5" fill="currentColor"/><circle cx="48" cy="10" r="3" fill="currentColor" class="pulse-node"/><circle cx="48" cy="34" r="3" fill="currentColor"/><circle cx="48" cy="58" r="3" fill="currentColor"/><circle cx="84" cy="22" r="3" fill="currentColor"/><circle cx="84" cy="50" r="3" fill="currentColor"/><circle cx="110" cy="36" r="3.5" fill="currentColor" class="pulse-node"/></svg>`,
     };
-    const learned = {
-        market: `<b>πₜ</b> as-is · no fitted coefficients · the null every model must beat`,
-        logistic: `<b>14 β + β₀ ${E.inference.model.logistic.intercept.toFixed(3)}</b> · λ = 5 · IRLS`,
-        gbdt: `<b>${cfg.gbdt_trees} trees</b> · root split price ≤ 0.165 → range ≤ 0.035`,
-        mlp: `<b>8→4→1</b> · w₃ [${E.inference.model.mlp.w3.map(v => v.toFixed(2)).join(", ")}] · 0% stack weight`,
+    const M = E.inference.model;
+    const topBeta = M.logistic.coef.map((c, i) => ({ n: M.feature_names[i], c: Number(c) }))
+        .sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).slice(0, 4)
+        .map(d => `${d.n} ${d.c >= 0 ? "+" : ""}${d.c.toFixed(4)}`).join(" · ");
+    const triad = {
+        market: {
+            algo: "Efficient-market martingale prior — raw YES midquote πₜ, zero fitted parameters.",
+            learned: `No coefficients · ${m.n_markets} markets, ${m.n_observations.toLocaleString()} PIT snapshots, ${m.n_oos_observations.toLocaleString()} OOS obs.`,
+            outcome: `<strong>Brier ${num(E.models.market.brier, 4)} · AUC ${num(E.models.market.auc, 3)} · ECE ${num(E.models.market.ece, 3)}</strong> — the benchmark every learner must beat.`,
+        },
+        logistic: {
+            algo: "Market-anchored L2 logistic: logit πₜ + βᵀz(x), damped Newton / IRLS, λ = 5.",
+            learned: `14 β + β₀ ${M.logistic.intercept.toFixed(3)} · largest |β|: ${topBeta}.`,
+            outcome: `<strong>Brier ${num(E.models.logistic.brier, 4)} (${pct(1 - E.models.logistic.brier / E.models.market.brier, 2, true)}) · ECE ${num(E.models.logistic.ece, 3)}</strong> — best single model; shrinks extremes, lifts longshots. 40% stack weight.`,
+        },
+        gbdt: {
+            algo: "Second-order gradient boosting: 38 depth-2 trees on g = y − p, h = p(1 − p), ν = 0.055.",
+            learned: `Tree 1: price ≤ 0.165 → range_14d ≤ 0.035 gives +1.902 Δlogit (calm longshots) vs −0.134; price > 0.165 → +0.270 vs −0.195 (favorites down).`,
+            outcome: `<strong>Brier ${num(E.models.gbdt.brier, 4)} · ECE ${num(E.models.gbdt.ece, 3)}</strong> — captures longshot × volatility regimes linear β misses. 30% stack weight.`,
+        },
+        mlp: {
+            algo: "14→8→4→1 tanh residual MLP, Adam 120 epochs, L2 6e-3, zero-init head.",
+            learned: `w₃ = [${M.mlp.w3.map(v => v.toFixed(3)).join(", ")}], b₃ = ${M.mlp.b3.toFixed(3)} · best-loss checkpoint.`,
+            outcome: `<strong>Brier ${num(E.models.mlp.brier, 4)} · AUC ${num(E.models.mlp.auc, 3)}</strong> — smooth interactions lose to ridge + GBDT: <strong>0% stack weight</strong> on inner OOF.`,
+        },
+        ensemble: {
+            algo: "Simplex stacker + shrunk temperature: σ(τ · logit(Σ wₖ fₖ)), w_market ≥ 30%, penalty 0.01.",
+            learned: `w = [${M.weights.map(w => pct(w, 0)).join(", ")}] (market / ridge / GBDT / MLP), τ = ${M.temperature.toFixed(4)} from 3 expanding inner OOF folds.`,
+            outcome: `<strong>Brier skill ${pct(h.brier_skill, 2, true)} · LogLoss skill ${pct(h.log_loss_skill, 2, true)} · ECE ${pct(h.ece_market, 1)} → ${pct(h.ece_model, 1)}</strong> — ${pct(h.total_return, 1, true)} OOS, Sharpe ${num(h.sharpe, 2)}, MaxDD ${pct(h.max_drawdown, 1)}, DSR ${num(h.dsr, 3)}, ${E.backtest.fold_consistency.folds_positive}/4 folds positive after 1.0¢ friction.`,
+        },
     };
+    const triadHTML = (key, extra = "") => `<div class="triad">
+        <div class="triad-block"><span class="triad-label">ALGO</span><p>${triad[key].algo}</p></div>
+        <div class="triad-block"><span class="triad-label">LEARNED</span><p>${triad[key].learned}</p></div>
+        <div class="triad-block outcome"><span class="triad-label">OUTCOME</span><p>${triad[key].outcome}</p></div>
+        ${extra}
+    </div>`;
     const params = {
         market: ["14 features", "5 horizons", "logit prior"],
         logistic: ["λ = 5.0", "IRLS / Newton", "anchored"],
@@ -862,7 +859,7 @@ function renderEdge(E) {
         <h4 class="tile-name">${esc(E.models[key].name)}</h4>
         <div class="tile-formula" data-display="inline" data-tex="${esc(MODEL_TEX[key])}" data-fallback="${esc(MODEL_FALLBACK[key])}"></div>
         <div class="tile-main">
-            <p class="tile-learn-line">${learned[key]}</p>
+            ${triadHTML(key)}
             ${schemas[key]}
         </div>
         ${metricsHTML(key)}
@@ -871,8 +868,8 @@ function renderEdge(E) {
 
     const registry = `<div class="panel spotlight" data-reveal>
         <div class="panel-head">
-            <div><div class="panel-kicker">ENSEMBLE ARCHITECTURE · MARKET-ANCHORED RESIDUALS</div><h3 class="panel-title">Model registry &amp; simplex stacking weights</h3></div>
-            <div class="panel-note">inner expanding-window OOF · ${m.n_oos_observations.toLocaleString()} OOS obs</div>
+            <div><div class="panel-kicker">ALGORITHMS ON DATA · ALGO / LEARNED / OUTCOME</div><h3 class="panel-title">Every model, its learned parameters and its result</h3></div>
+            <span class="tag accent">${m.n_oos_observations.toLocaleString()} OOS OBS</span>
         </div>
         <div class="bento-grid">
             ${tile("market", 5, 0)}
@@ -882,18 +879,15 @@ function renderEdge(E) {
             <article class="model-tile spotlight span-12" data-reveal>
                 <div class="tile-top"><div class="tile-id"><b>M4</b>ensemble</div><span class="tag accent">DEPLOYED META-LEARNER</span></div>
                 <h4 class="tile-name">${esc(E.models.ensemble.name)}</h4>
-                <div class="tile-main">
-                    <div class="tile-formula" data-display="inline" data-tex="${esc(MODEL_TEX.ensemble)}" data-fallback="${esc(MODEL_FALLBACK.ensemble)}"></div>
-                    <div class="spec-params"><span>simplex Δ⁴</span><span>market ≥ 30%</span><span>τ = ${num(cfg.temperature, 4)}</span></div>
-                </div>
+                <div class="tile-formula" data-display="inline" data-tex="${esc(MODEL_TEX.ensemble)}" data-fallback="${esc(MODEL_FALLBACK.ensemble)}"></div>
                 <div class="stack-composition">
                     ${cfg.ensemble_weights.map((w, i) => `<div class="stack-item">
                         <div class="stack-item-head"><span>${COMPONENT_NAMES[i]}</span><strong>${pct(w, 0)}</strong></div>
                         <div class="stack-bar"><span style="transform:scaleX(${w.toFixed(4)})"></span></div>
                     </div>`).join("")}
                 </div>
+                ${triadHTML("ensemble")}
                 ${metricsHTML("ensemble")}
-                <div class="stack-meta"><span>Objective: min log-loss + 0.01·Σwᵢ², w ∈ Δ⁴, w_market ≥ 0.30 · τ shrunk toward 1</span></div>
             </article>
         </div>
     </div>`;
@@ -1018,8 +1012,8 @@ function renderEdge(E) {
     </div>`;
 
     $("#edge-root").innerHTML = [
-        scoreboard, registry, learnedModelHTML(E), overallAnalysisHTML(E),
-        simulatorHTML(E), calibration, walkforward, backtest, diagnostics,
+        scoreboard, registry, overallAnalysisHTML(E), simulatorHTML(E),
+        calibration, walkforward, backtest, diagnostics,
     ].join("");
     $("#provenance-root").innerHTML = provenanceHTML(E);
     hydrateMath($("#edge-root"));
@@ -1032,6 +1026,105 @@ function renderEdge(E) {
 // ═══════════════════════════════════════════════════════════
 //  02 · PINNED HORIZONTAL ALGORITHM WALKTHROUGH
 // ═══════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════
+//  02 · ALGORITHM ATLAS (all codebase models + C++ PAVA)
+// ═══════════════════════════════════════════════════════════
+function atlasTriad(algo, learned, outcome) {
+    return `<div class="triad">
+        <div class="triad-block"><span class="triad-label">ALGO</span><p>${algo}</p></div>
+        <div class="triad-block"><span class="triad-label">LEARNED</span><p>${learned}</p></div>
+        <div class="triad-block outcome"><span class="triad-label">OUTCOME</span><p>${outcome}</p></div>
+    </div>`;
+}
+
+function renderAtlas(E, CPP) {
+    const C8 = state.ARCHIVE_CHARTS["8_monte_carlo_kelly"] || {};
+    const C5 = state.ARCHIVE_CHARTS["5_trade_size_distribution"] || {};
+    const C10 = state.ARCHIVE_CHARTS["10_whale_tracker"] || {};
+    const C4 = state.ARCHIVE_CHARTS["4_maker_vs_taker"] || {};
+    const C12 = state.ARCHIVE_CHARTS["12_spread_liquidity"] || {};
+    const mc = C8.stats || {};
+
+    const cards = [];
+    if (CPP) {
+        const lo = CPP.bins.find(b => b.bin === "0–10%") || CPP.bins[0] || {};
+        const hi = CPP.bins.find(b => b.bin === "80–90%") || CPP.bins[8] || {};
+        cards.push(`<article class="atlas-card featured spotlight" data-reveal>
+            <div class="atlas-card-head"><h4>C++17 PAVA Isotonic Calibration Audit</h4><span class="tag accent">quant/cpp/isotonic_pava.cpp</span></div>
+            ${atlasTriad(
+                `min Σ(fᵢ − yᵢ)² subject to f₁ ≤ … ≤ fₙ · Pool Adjacent Violators, compiled with clang++ -O3 on ${CPP.n_obs.toLocaleString()} OOS predictions.`,
+                `${CPP.n_pools} monotone pools after ${CPP.n_merges} merges · 0–10% lifted ${pct(lo.raw, 1)} → ${pct(lo.iso, 1)} (realised ${pct(lo.realised, 1)}); 80–90% compressed ${pct(hi.raw, 1)} → ${pct(hi.iso, 1)} (realised ${pct(hi.realised, 1)}).`,
+                `<strong>Brier ${num(CPP.brier_raw, 4)} → ${num(CPP.brier_iso, 4)} (${pct(CPP.brier_skill_vs_market, 2, true)} vs market) · ECE ${num(CPP.ece_raw, 3)} → ${num(CPP.ece_iso, 3)} · LogLoss ${num(CPP.logloss_raw, 3)} → ${num(CPP.logloss_iso, 3)}</strong>. Post-hoc calibration diagnostic; nested-fold validation before deployment.`
+            )}
+            <div class="atlas-cpp-chart"><div id="cpp-calibration-chart"></div></div>
+        </article>`);
+    }
+
+    cards.push(`<article class="atlas-card spotlight" data-reveal>
+        <div class="atlas-card-head"><h4>Monte Carlo Kelly Sizing</h4><span>rookie_analysis.py:605</span></div>
+        ${atlasTriad(
+            "5,000 bootstrap paths × 200 trades at 5% stake; 30-point Kelly sweep with median / P5 / P95 returns and drawdown distribution.",
+            `${(mc.n_trades || 0).toLocaleString()} longshot trades (5–15¢): win ${num(mc.win_rate_pct, 2)}% vs implied ${num(mc.implied_prob_pct, 2)}% → ${num(mc.win_rate_pct - mc.implied_prob_pct, 2)}pp bias; avg return ${num(mc.avg_return_pct, 2)}%.`,
+            `<strong>Median return ${num((C8.kelly_median_return || [])[0], 2)}% even at 1% Kelly</strong> — naive longshot betting loses; motivates the market-anchored residual ensemble.`
+        )}
+    </article>`);
+
+    cards.push(`<article class="atlas-card spotlight" data-reveal>
+        <div class="atlas-card-head"><h4>Lorenz / Gini Concentration</h4><span>whale_tracker.py:33 · rookie_analysis.py:420</span></div>
+        ${atlasTriad(
+            "Gini = (2Σ i·vᵢ − (n+1)Σvᵢ)/(nΣvᵢ) with cumulative volume Lorenz curve and top-address shares.",
+            `${(C10.total_traders || 0).toLocaleString()} addresses · top 100 = ${num(C10.top100_pct, 1)}% of $${((C10.total_volume_m || 0) / 1000).toFixed(1)}B volume; top ${num(C5.top_pct_half_volume, 1)}% of Kalshi trades = 50% of volume.`,
+            `<strong>Gini ${num(C10.gini, 4)} · top 1% = ${num(C10.top1_pct, 1)}% of volume</strong> — quote quality is set by a tiny liquidity-provider cohort.`
+        )}
+    </article>`);
+
+    const takerMin = Math.min(...(C4.taker_excess || [0]));
+    cards.push(`<article class="atlas-card spotlight" data-reveal>
+        <div class="atlas-card-head"><h4>Calibration Surface &amp; Maker–Taker Decomposition</h4><span>rookie_analysis.py:267, 506</span></div>
+        ${atlasTriad(
+            "7 price buckets × 7 time-to-close buckets mispricing matrix plus maker vs taker excess return (realised − implied) by price level.",
+            `Taker excess negative across the price ladder (1¢: ${num((C4.taker_excess || [0])[0], 2)}pp, trough ${num(takerMin, 2)}pp); maker mirror positive up to ${num(Math.max(...(C4.maker_excess || [0])), 2)}pp.`,
+            `<strong>−143M taker P&amp;L vs +144M maker P&amp;L</strong> — persistent longshot overpricing is a structural liquidity transfer, not forecasting skill.`
+        )}
+    </article>`);
+
+    const volY = C12.vol_y || [];
+    cards.push(`<article class="atlas-card spotlight" data-reveal>
+        <div class="atlas-card-head"><h4>Spread &amp; Liquidity Elasticity</h4><span>analyses/spread_liquidity.py</span></div>
+        ${atlasTriad(
+            "Quoted spread regression against log volume, time-to-close and mid-price smile over 334,066 Kalshi markets.",
+            `Spread falls ${num(volY[0], 1)}¢ → ${num(volY[volY.length - 1], 1)}¢ across volume terciles; peaks 64.0¢ in the 1–3d bucket. Mean ${num(C12.avg_spread, 1)}¢, median ${num(C12.median_spread, 1)}¢.`,
+            `<strong>Friction is regime-dependent</strong> — justifies half-spread + 0.5¢ slippage and the 3¢ minimum edge filter in the alpha engine.`
+        )}
+    </article>`);
+
+    $("#atlas-root").innerHTML = `<div class="panel spotlight" data-reveal>
+        <div class="panel-head">
+            <div><div class="panel-kicker">CODEBASE MODEL REGISTRY · UNIFIED FORMAT</div><h3 class="panel-title">Every algorithm: what it is, what it learned, what it produced</h3></div>
+            <span class="tag accent">${cards.length} ALGORITHMS</span>
+        </div>
+        <div class="atlas-grid">${cards.join("")}</div>
+    </div>`;
+    if (CPP) renderCppChart(CPP);
+    setupChartAffordances();
+    setupReveals();
+}
+
+function renderCppChart(CPP) {
+    const bins = CPP.bins || [];
+    const x = bins.map(b => b.bin);
+    plot("cpp-calibration-chart", [
+        { x, y: bins.map(b => b.raw), mode: "lines+markers", name: "Ensemble raw", line: { color: COLORS.neutral, width: 1.4, dash: "dot" }, marker: { size: 5 } },
+        { x, y: bins.map(b => b.iso), mode: "lines+markers", name: "C++ PAVA isotonic", line: { color: COLORS.accentBright, width: 2 }, marker: { size: 6 } },
+        { x, y: bins.map(b => b.realised), mode: "markers", name: "Realised", marker: { color: COLORS.accent, size: 7, symbol: "diamond" } },
+    ], {
+        title: edgeTitle(), height: 155, margin: { l: 40, r: 12, t: 32, b: 32 },
+        xaxis: { ...PLOTLY_LAYOUT.xaxis, title: "" },
+        yaxis: { ...PLOTLY_LAYOUT.yaxis, title: "prob", range: [0, 1], tickformat: ".0%" },
+        legend: { orientation: "h", x: 0, y: 1.08, yanchor: "bottom", font: { size: 8, color: COLORS.muted } },
+    });
+}
+
 function algoSchematic(kind) {
     const svgs = {
         prior: `<svg viewBox="0 0 260 200" fill="none"><path d="M12 150 C 60 150, 76 42, 130 42 S 200 140, 248 52" stroke="currentColor" stroke-width="1.8" class="flow-line"/><path d="M12 170H248M12 170V20" stroke="rgba(232,230,222,0.14)"/><circle cx="130" cy="42" r="4" fill="currentColor" class="pulse-node"/><text x="18" y="30" fill="rgba(132,140,139,0.8)" font-size="9" font-family="monospace">πₜ = YES midquote</text><text x="154" y="184" fill="rgba(132,140,139,0.8)" font-size="9" font-family="monospace">resolution y ∈ {0,1}</text></svg>`,
@@ -1045,60 +1138,66 @@ function algoSchematic(kind) {
 }
 
 function renderAlgorithmPanels(E) {
-    const cfg = E.meta.config, h = E.headline;
+    const cfg = E.meta.config, h = E.headline, M = E.inference.model;
     const panels = [
         {
             tag: "MICROSTRUCTURE PRIOR", title: "Efficient-market log-odds anchor",
             tex: String.raw`\pi_t=\text{YES midquote},\qquad z_0=\operatorname{logit}\pi_t=\ln\frac{\pi_t}{1-\pi_t}`,
             fallback: "π_t = YES midquote; z_0 = logit π_t = ln(π_t / (1 − π_t))",
-            body: "The quote πₜ is the prior: order flow, inventory and adverse selection already priced in.",
-            steps: ["≥ $50k volume · ≥ 5 daily price points", "5 horizons · drop post-close prints", "14 features · logit(π) geometry"],
-            params: ["5 horizons", "14 features", "no look-ahead", "market-grouped folds"],
+            algo: "Raw YES midquote πₜ converted to log-odds — the martingale benchmark embedding order flow, inventory and adverse selection.",
+            learned: `No fitted parameters · ${E.meta.n_markets} markets, ${E.meta.n_observations.toLocaleString()} point-in-time snapshots, ${E.meta.n_oos_observations.toLocaleString()} OOS obs.`,
+            outcome: `<strong>Brier ${num(E.models.market.brier, 4)} · AUC ${num(E.models.market.auc, 3)} · ECE ${num(E.models.market.ece, 3)}</strong> — every learner must beat this null.`,
+            params: ["5 horizons", "14 features", "no look-ahead"],
             svg: "prior",
         },
         {
             tag: "LINEAR RESIDUAL · IRLS", title: "Market-anchored ridge logit",
             tex: String.raw`\operatorname{logit}p_\beta(x)=\operatorname{logit}\pi_t+\beta_0+\beta^\top z(x),\quad \min_\beta \mathcal{L}(\beta)+\tfrac{\lambda}{2}\|\beta\|_2^2`,
             fallback: "logit p_β(x) = logit π_t + β₀ + βᵀz(x); minimising BCE + (λ/2)‖β‖²",
-            body: "L2 shrinks β toward the market null, not 50/50. Strongest single learner.",
-            steps: ["H = XᵀWX/N + λI, W = p(1−p)", "Damped Newton / IRLS on BCE", "logit(πₜ) + βᵀ z → 40% stack weight"],
-            params: [`λ = ${num(cfg.logistic_lambda, 1)}`, "Newton / IRLS", "standardised z(x)", `Brier ${num(E.models.logistic.brier, 4)}`],
+            algo: "L2-penalised logistic correction solved by damped Newton / IRLS; ridge shrinks β toward zero, i.e. toward the market prior.",
+            learned: `14 β + β₀ = ${M.logistic.intercept.toFixed(3)} · largest: price ${M.logistic.coef[0].toFixed(4)}, logit_price ${M.logistic.coef[1].toFixed(4)}, price_curvature ${M.logistic.coef[2].toFixed(4)}, momentum_7d ${M.logistic.coef[5].toFixed(4)}, longshot_flag ${M.logistic.coef[10].toFixed(4)}.`,
+            outcome: `<strong>Brier ${num(E.models.logistic.brier, 4)} (${pct(1 - E.models.logistic.brier / E.models.market.brier, 2, true)}) · ECE ${num(E.models.logistic.ece, 3)}</strong> — best single model, 40% stack weight.`,
+            params: [`λ = ${num(cfg.logistic_lambda, 1)}`, "Newton / IRLS", "anchored"],
             svg: "ridge",
         },
         {
             tag: "FUNCTIONAL GRADIENT DESCENT", title: "Residual gradient-boosted trees",
             tex: String.raw`F_0=\operatorname{logit}\pi_t,\quad F_m=F_{m-1}+\nu h_m(x),\quad w_j^\star=-\frac{\sum_{i\in j}g_i}{\sum_{i\in j}h_i+\lambda_2}`,
             fallback: "F₀ = logit π_t; F_m = Fₘ₋₁ + ν hₘ(x); w*_j = −Σgᵢ / (Σhᵢ + λ₂)",
-            body: "Depth-2 trees learn residual log-odds: calm longshots up, favorites down.",
-            steps: ["g = y − p, h = p(1−p) · 9 quantile thresholds", "w* = −Σg / (Σh + λ₂)", "38 trees × 0.055 → 30% stack weight"],
-            params: [`${cfg.gbdt_trees} trees`, `depth ${cfg.gbdt_depth}`, `ν ${cfg.gbdt_learning_rate}`, "L2 4", "min leaf 32"],
+            algo: "38 depth-2 trees fit second-order logistic gradients g = y − p, h = p(1 − p) on quantile thresholds, ν = 0.055.",
+            learned: `Tree 1: price ≤ ${M.gbdt.trees[0].t} → range_14d ≤ ${M.gbdt.trees[0].l.t} gives ${M.gbdt.trees[0].l.r.v.toFixed(3)} Δlogit (calm longshots) vs ${M.gbdt.trees[0].l.l.v.toFixed(3)}; favorites branch ${M.gbdt.trees[0].r.l.v.toFixed(3)} / ${M.gbdt.trees[0].r.r.v.toFixed(3)}.`,
+            outcome: `<strong>Brier ${num(E.models.gbdt.brier, 4)} · ECE ${num(E.models.gbdt.ece, 3)}</strong> — learns longshot × volatility regimes; 30% stack weight.`,
+            params: [`${cfg.gbdt_trees} trees`, `depth ${cfg.gbdt_depth}`, `ν ${cfg.gbdt_learning_rate}`, "L2 4"],
             svg: "gbdt",
         },
         {
             tag: "BACKPROPAGATION · ADAM", title: "Residual deep MLP (8→4→1)",
             tex: String.raw`\operatorname{logit}p=\operatorname{logit}\pi_t+W_3^\top\tanh\!\big(W_2^\top\tanh(W_1^\top z+b_1)+b_2\big)+b_3`,
             fallback: "logit p = logit π_t + W₃ᵀ tanh(W₂ᵀ tanh(W₁ᵀ z + b₁) + b₂) + b₃",
-            body: "Compact tanh residual network · earned 0% allocation on inner OOF.",
-            steps: ["14 → 8 → 4 → 1, zero-init head", "Adam backprop · 120 epochs · L2 6e-3", "Best-loss checkpoint"],
-            params: [`${cfg.mlp_hidden.join(" → ")}`, "tanh", "Adam lr 0.008", "120 epochs", "L2 6e-3"],
+            algo: "Compact tanh residual network on standardised z(x), zero-init output head, Adam backprop, L2 6e-3, 120 epochs.",
+            learned: `Output head w₃ = [${M.mlp.w3.map(v => v.toFixed(3)).join(", ")}], b₃ = ${M.mlp.b3.toFixed(3)} · best-loss checkpoint retained.`,
+            outcome: `<strong>Brier ${num(E.models.mlp.brier, 4)} · AUC ${num(E.models.mlp.auc, 3)}</strong> — smooth interactions lose to ridge + GBDT: 0% stack weight on inner OOF.`,
+            params: [`${cfg.mlp_hidden.join(" → ")}`, "tanh", "Adam lr .008", "L2 6e-3"],
             svg: "mlp",
         },
         {
             tag: "STOCHASTIC SIMPLEX STACKING", title: "Anchored meta-learner & temperature",
             tex: String.raw`\bar p=\sum_{k=1}^{4} w_k f_k,\quad w\in\Delta^4,\ w_{\mathrm{mkt}}\ge 0.30,\qquad p=\sigma(\tau\,\operatorname{logit}\bar p)`,
             fallback: "p̄ = Σ wₖ fₖ; w ∈ Δ⁴, w_mkt ≥ 0.30; p = σ(τ · logit p̄)",
-            body: "30% market · 40% ridge · 30% GBDT · 0% MLP; τ = 0.9885.",
-            steps: ["3 expanding inner OOF folds", "min log-loss + 0.01 Σwᵢ², w ∈ Δ⁴", "τ shrunk toward 1 (L2 = 5)"],
-            params: [`w = [${cfg.ensemble_weights.map(w => Math.round(w * 100) + "%").join(", ")}]`, `τ = ${num(cfg.temperature, 4)}`, "Δ⁴ constrained"],
+            algo: "Simplex-constrained weights learned on 3 expanding inner OOF folds (min log-loss + 0.01 Σwᵢ²), plus shrunk temperature τ.",
+            learned: `w = [${M.weights.map(w => pct(w, 0)).join(", ")}] (market / ridge / GBDT / MLP), τ = ${M.temperature.toFixed(4)}.`,
+            outcome: `<strong>Brier skill ${pct(h.brier_skill, 2, true)} · LogLoss skill ${pct(h.log_loss_skill, 2, true)} · ECE ${pct(h.ece_market, 1)} → ${pct(h.ece_model, 1)}</strong> — the deployed probability engine.`,
+            params: ["simplex Δ⁴", "inner OOF", `τ ${num(cfg.temperature, 3)}`],
             svg: "stack",
         },
         {
             tag: "PORTFOLIO CONSTRUCTION", title: "Execution, Kelly & statistical audit",
             tex: String.raw`e=p_{\mathrm{fair}}-c,\quad f^\star=\frac{e}{1-c},\quad s=\min\!\big(0.05,\tfrac14 f^\star\big)`,
             fallback: "e = p_fair − c; f* = e/(1−c); s = min(0.05, ¼ f*)",
-            body: "One decision per market, 1.0¢ friction, ¼ Kelly cap 5%.",
-            steps: ["|p_model − π| ≥ 3¢ and net edge > 0", `Wₜ = Π(1 + sₜrₜ) · ${h.n_trades} trades`, `bootstrap p ${num(h.bootstrap_p, 3)} · DSR ${num(h.dsr, 3)}`],
-            params: ["3¢ min edge", "¼ Kelly", "5% cap", "1.0¢ friction", `Sharpe ${num(h.sharpe, 2)}`],
+            algo: "One executable decision per market, after half-spread + 0.5¢ slippage; quarter-Kelly capped at 5% of bankroll.",
+            learned: `${h.n_trades} trades above ${cents(cfg.min_edge, 1)} edge · avg net edge ${pct(E.backtest.summary.avg_edge, 2)} · avg stake ${pct(E.backtest.summary.avg_stake, 2)} · ${num(E.backtest.dsr.n_trials, 0)} sweep trials.`,
+            outcome: `<strong>${pct(h.total_return, 1, true)} OOS · Sharpe ${num(h.sharpe, 2)} · MaxDD ${pct(h.max_drawdown, 1)} · DSR ${num(h.dsr, 3)} · bootstrap p ${num(h.bootstrap_p, 3)}</strong> · ${E.backtest.fold_consistency.folds_positive}/4 folds positive.`,
+            params: ["3¢ min edge", "¼ Kelly", "5% cap", "1.0¢ friction"],
             svg: "exec",
         },
     ];
@@ -1108,8 +1207,11 @@ function renderAlgorithmPanels(E) {
             <div class="algo-card-head"><span class="algo-card-num">0${i + 1}</span><span class="algo-card-tag">${esc(p.tag)}</span></div>
             <h3>${esc(p.title)}</h3>
             <div class="algo-formula" data-tex="${esc(p.tex)}" data-fallback="${esc(p.fallback)}"></div>
-            <p>${esc(p.body)}</p>
-            <ul class="algo-trace">${p.steps.map((s, j) => `<li><i>0${j + 1}</i><span>${esc(s)}</span></li>`).join("")}</ul>
+            <div class="algo-triad">
+                <div class="triad-block"><span class="triad-label">ALGO</span><p>${esc(p.algo)}</p></div>
+                <div class="triad-block"><span class="triad-label">LEARNED</span><p>${esc(p.learned)}</p></div>
+                <div class="triad-block outcome"><span class="triad-label">OUTCOME</span><p>${p.outcome}</p></div>
+            </div>
             <div class="spec-params">${p.params.map(x => `<span>${esc(x)}</span>`).join("")}</div>
         </div>
         <div class="algo-schema">${algoSchematic(p.svg)}</div>
@@ -1194,7 +1296,7 @@ function renderOverallChart(E) {
 }
 
 function setupChartAffordances() {
-    $$(".chart-box, .overall-chart-wrap, .console-screen").forEach(box => {
+    $$(".chart-box, .overall-chart-wrap, .atlas-cpp-chart, .console-screen").forEach(box => {
         if (box.querySelector(".chart-reticle")) return;
         const r = document.createElement("span");
         r.className = "chart-reticle";

@@ -303,6 +303,8 @@ class ArtifactAndAPITests(unittest.TestCase):
         self.assertIn(b"gsap.min.js", home.data)
         self.assertEqual(c.get("/api/edge").status_code, 200)
         self.assertEqual(c.get("/api/edge").get_json()["headline"]["n_features"], 14)
+        self.assertEqual(c.get("/api/cpp-assessment").status_code, 200)
+        self.assertIn(b'id="atlas"', home.data)
         self.assertEqual(c.get("/api/overview").status_code, 200)
         data = c.get("/api/data").get_json()
         self.assertEqual(len(data["analyses"]), 12)
@@ -317,6 +319,15 @@ class ArtifactAndAPITests(unittest.TestCase):
         self.assertEqual(chart_json.status_code, 200)
         self.assertIn("months", chart_json.get_json())
         chart_json.close()
+
+    def test_cpp_pava_assessment(self):
+        cpp = json.loads((ROOT / "static" / "data" / "cpp_assessment.json").read_text())
+        self.assertEqual(cpp["algorithm"], "PAVA Isotonic Regression (C++17)")
+        self.assertGreater(cpp["n_obs"], 100)
+        self.assertGreater(cpp["n_pools"], 0)
+        self.assertLess(cpp["brier_iso"], cpp["brier_raw"])
+        self.assertLess(cpp["ece_iso"], cpp["ece_raw"])
+        self.assertEqual(len(cpp["bins"]), 10)
 
     @unittest.skipUnless(shutil.which("node"), "node required for JS inference parity check")
     def test_js_inference_matches_python_export(self):

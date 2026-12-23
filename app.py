@@ -6,6 +6,7 @@ app = Flask(__name__)
 
 DATA_PATH = os.path.join(app.static_folder, "data", "analyses.json")
 EDGE_PATH = os.path.join(app.static_folder, "data", "edge.json")
+CPP_PATH = os.path.join(app.static_folder, "data", "cpp_assessment.json")
 CHARTS_DIR = os.path.join(app.static_folder, "charts")
 
 
@@ -16,6 +17,11 @@ def load_data():
 
 def load_edge():
     with open(EDGE_PATH, "r") as f:
+        return json.load(f)
+
+
+def load_cpp_assessment():
+    with open(CPP_PATH, "r") as f:
         return json.load(f)
 
 
@@ -77,6 +83,17 @@ def api_edge():
             "hint": "Run: python scripts/build_edge.py --refresh",
         }), 404
     return jsonify(load_edge())
+
+
+@app.route("/api/cpp-assessment")
+def api_cpp_assessment():
+    """C++ PAVA isotonic calibration audit on out-of-sample predictions."""
+    if not os.path.exists(CPP_PATH):
+        return jsonify({
+            "error": "C++ assessment not built",
+            "hint": "Run: python scripts/run_cpp_assessment.py",
+        }), 404
+    return jsonify(load_cpp_assessment())
 
 
 @app.route("/charts/<path:filename>")
